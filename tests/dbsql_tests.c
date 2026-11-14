@@ -2597,6 +2597,15 @@ START_TEST(getifaceinquery_does_not_tolerate_nonsense)
 
 	result = getifaceinquery("+++ATH0");
 	ck_assert_ptr_eq(result, NULL);
+
+	result = getifaceinquery("eth*");
+	ck_assert_ptr_eq(result, NULL);
+
+	result = getifaceinquery("eth%");
+	ck_assert_ptr_eq(result, NULL);
+
+	result = getifaceinquery("eth*+vn*");
+	ck_assert_ptr_eq(result, NULL);
 }
 END_TEST
 
@@ -2786,7 +2795,7 @@ START_TEST(db_getinterfacecountbyname_can_handle_max_length_merge)
 	pos = 0;
 	count = 0;
 	for (c = 32; count < 128 && c < 255; c++) {
-		if (c == '+' || c == '\'' || c == '"' || c == '<' || c == '>' || c == ';' || c == '\\' || c == 127) {
+		if (c == '+' || c == '\'' || c == '"' || c == '<' || c == '>' || c == ';' || c == '\\' || c == '*' || c == '%' || c == 127) {
 			continue;
 		}
 		name[0] = (char)c;
@@ -2984,6 +2993,139 @@ START_TEST(db_getinterfaceinfo_can_handle_invalid_input)
 }
 END_TEST
 
+START_TEST(db_interface_merge_can_use_suffix_wildcards)
+{
+	int ret;
+	char *result;
+	interfaceinfo info;
+	dbdatalist *datalist = NULL;
+	dbdatalistinfo datainfo;
+
+	cfg.monthrotate = 1;
+	cfg.interfaceorder = 0;
+
+	ret = db_open_rw(1);
+	ck_assert_int_eq(ret, 1);
+
+	ret = db_addtraffic_dated("eth", 1, 1, get_timestamp(2000, 2, 1, 0, 0));
+	ck_assert_int_eq(ret, 1);
+	ret = db_addtraffic_dated("eth0", 2, 2, get_timestamp(2000, 2, 1, 0, 0));
+	ck_assert_int_eq(ret, 1);
+	ret = db_addtraffic_dated("eth1", 4, 4, get_timestamp(2000, 2, 1, 0, 0));
+	ck_assert_int_eq(ret, 1);
+	ret = db_addtraffic_dated("vn0", 8, 8, get_timestamp(2000, 2, 1, 0, 0));
+	ck_assert_int_eq(ret, 1);
+	ret = db_addtraffic_dated("vn1", 16, 16, get_timestamp(2000, 2, 1, 0, 0));
+	ck_assert_int_eq(ret, 1);
+	ret = db_addtraffic_dated("lo", 32, 32, get_timestamp(2000, 2, 1, 0, 0));
+	ck_assert_int_eq(ret, 1);
+	ret = db_addtraffic_dated("Eth0", 64, 64, get_timestamp(2000, 2, 1, 0, 0));
+	ck_assert_int_eq(ret, 1);
+	ret = db_addtraffic_dated("ethernet", 128, 128, get_timestamp(2000, 2, 1, 0, 0));
+	ck_assert_int_eq(ret, 1);
+	ret = db_addtraffic_dated("eth_0", 256, 256, get_timestamp(2000, 2, 1, 0, 0));
+	ck_assert_int_eq(ret, 1);
+	ret = db_addtraffic_dated("ethX0", 512, 512, get_timestamp(2000, 2, 1, 0, 0));
+	ck_assert_int_eq(ret, 1);
+	ret = db_addtraffic_dated("wlan0", 1024, 1024, get_timestamp(2000, 2, 1, 0, 0));
+	ck_assert_int_eq(ret, 1);
+
+	ret = (int)db_getinterfacecountbyname("eth*");
+	ck_assert_int_eq(ret, 6);
+	ret = (int)db_getinterfacecountbyname("eth%");
+	ck_assert_int_eq(ret, 6);
+	ret = (int)db_getinterfacecountbyname("vn*");
+	ck_assert_int_eq(ret, 2);
+	ret = (int)db_getinterfacecountbyname("eth*+vn*");
+	ck_assert_int_eq(ret, 8);
+	ret = (int)db_getinterfacecountbyname("lo+eth%");
+	ck_assert_int_eq(ret, 7);
+	ret = (int)db_getinterfacecountbyname("Eth*");
+	ck_assert_int_eq(ret, 1);
+	ret = (int)db_getinterfacecountbyname("eth_*");
+	ck_assert_int_eq(ret, 1);
+	ret = (int)db_getinterfacecountbyname("th*");
+	ck_assert_int_eq(ret, 0);
+	ret = (int)db_getinterfacecountbyname("zzz%");
+	ck_assert_int_eq(ret, 0);
+	ret = (int)db_getinterfacecountbyname("eth*+eth0");
+	ck_assert_int_eq(ret, 0);
+	ret = (int)db_getinterfacecountbyname("eth*+ethernet*");
+	ck_assert_int_eq(ret, 0);
+	ret = (int)db_getinterfacecountbyname("eth*+zzz*");
+	ck_assert_int_eq(ret, 0);
+	ret = (int)db_getinterfacecountbyname("*eth");
+	ck_assert_int_eq(ret, 0);
+	ret = (int)db_getinterfacecountbyname("eth*0");
+	ck_assert_int_eq(ret, 0);
+
+	result = db_getinterfaceidin("eth*");
+	ck_assert_ptr_ne(result, NULL);
+	ck_assert_str_eq(result, "1,2,3,10,9,8");
+	free(result);
+
+	result = db_getinterfaceidin("eth%");
+	ck_assert_ptr_ne(result, NULL);
+	ck_assert_str_eq(result, "1,2,3,10,9,8");
+	free(result);
+
+	result = db_getinterfaceidin("eth*+vn%");
+	ck_assert_ptr_ne(result, NULL);
+	ck_assert_str_eq(result, "1,2,3,10,9,8,4,5");
+	free(result);
+
+	result = db_getinterfaceidin("lo+vn*");
+	ck_assert_ptr_ne(result, NULL);
+	ck_assert_str_eq(result, "6,4,5");
+	free(result);
+
+	result = db_getinterfaceidin("eth_*");
+	ck_assert_ptr_ne(result, NULL);
+	ck_assert_str_eq(result, "9");
+	free(result);
+
+	result = db_getinterfaceidin("eth*+eth0");
+	ck_assert_ptr_eq(result, NULL);
+
+	ret = db_getinterfaceinfo("eth*", &info);
+	ck_assert_int_eq(ret, 1);
+	ck_assert_str_eq(info.name, "eth*");
+	ck_assert_int_eq(info.rxtotal, 903);
+	ck_assert_int_eq(info.txtotal, 903);
+
+	ret = db_getinterfaceinfo("eth*+vn%", &info);
+	ck_assert_int_eq(ret, 1);
+	ck_assert_str_eq(info.name, "eth*+vn%");
+	ck_assert_int_eq(info.rxtotal, 927);
+	ck_assert_int_eq(info.txtotal, 927);
+
+	ret = db_getinterfaceinfo("Eth*", &info);
+	ck_assert_int_eq(ret, 1);
+	ck_assert_str_eq(info.name, "Eth*");
+	ck_assert_int_eq(info.rxtotal, 64);
+
+	ret = db_getinterfaceinfo("zzz*", &info);
+	ck_assert_int_eq(ret, 0);
+
+	ret = db_getdata_range(&datalist, &datainfo, "eth*+vn*", "month", 0, "", "");
+	ck_assert_int_eq(ret, 1);
+	ck_assert_int_eq(datainfo.count, 1);
+	ck_assert_int_eq(datainfo.sumrx, 927);
+	ck_assert_int_eq(datainfo.sumtx, 927);
+	dbdatalistfree(&datalist);
+
+	ret = db_getdata_range(&datalist, &datainfo, "eth_*", "month", 0, "", "");
+	ck_assert_int_eq(ret, 1);
+	ck_assert_int_eq(datainfo.count, 1);
+	ck_assert_int_eq(datainfo.sumrx, 256);
+	ck_assert_int_eq(datainfo.sumtx, 256);
+	dbdatalistfree(&datalist);
+
+	ret = db_close();
+	ck_assert_int_eq(ret, 1);
+}
+END_TEST
+
 START_TEST(getqueryinterfacecount_can_count)
 {
 	ck_assert_int_eq(getqueryinterfacecount("eth0"), 1);
@@ -3004,6 +3146,15 @@ START_TEST(getqueryinterfacecount_can_count)
 	ck_assert_int_eq(getqueryinterfacecount("ethlongcanbelong+ethnotsoshort+ethdoesnotcare"), 3);
 	ck_assert_int_eq(getqueryinterfacecount("eth1/eth2"), 1);
 	ck_assert_int_eq(getqueryinterfacecount("eth1/eth2+eth3/eth4"), 2);
+	ck_assert_int_eq(getqueryinterfacecount("eth*"), 1);
+	ck_assert_int_eq(getqueryinterfacecount("eth%"), 1);
+	ck_assert_int_eq(getqueryinterfacecount("eth*+vn%"), 2);
+	ck_assert_int_eq(getqueryinterfacecount("eth*+vn*+lo"), 3);
+	ck_assert_int_eq(isifacemergeparam("eth0"), 0);
+	ck_assert_int_eq(isifacemergeparam(""), 0);
+	ck_assert_int_eq(isifacemergeparam("eth0+eth1"), 1);
+	ck_assert_int_eq(isifacemergeparam("eth*"), 1);
+	ck_assert_int_eq(isifacemergeparam("eth%"), 1);
 }
 END_TEST
 
@@ -3019,6 +3170,17 @@ START_TEST(getqueryinterfacecount_can_reject_query_due_to_some_characters)
 	ck_assert_int_eq(getqueryinterfacecount("eth0\""), 0);
 	ck_assert_int_eq(getqueryinterfacecount("eth0\"+eth1"), 0);
 	ck_assert_int_eq(getqueryinterfacecount("eth0\\+eth1"), 0);
+	ck_assert_int_eq(getqueryinterfacecount("*"), 0);
+	ck_assert_int_eq(getqueryinterfacecount("%"), 0);
+	ck_assert_int_eq(getqueryinterfacecount("*eth"), 0);
+	ck_assert_int_eq(getqueryinterfacecount("et*h"), 0);
+	ck_assert_int_eq(getqueryinterfacecount("eth*0"), 0);
+	ck_assert_int_eq(getqueryinterfacecount("eth**"), 0);
+	ck_assert_int_eq(getqueryinterfacecount("eth*%"), 0);
+	ck_assert_int_eq(getqueryinterfacecount("eth*+"), 0);
+	ck_assert_int_eq(getqueryinterfacecount("+eth*"), 0);
+	ck_assert_int_eq(getqueryinterfacecount("eth*++vn*"), 0);
+	ck_assert_int_eq(getqueryinterfacecount("eth%0"), 0);
 }
 END_TEST
 
@@ -4626,6 +4788,7 @@ void add_dbsql_tests(Suite *s)
 	tcase_add_test(tc_dbsql, db_getinterfaceidin_can_handle_long_merge_within_parameter_limit);
 	tcase_add_test(tc_dbsql, db_getinterfacecountbyname_can_handle_max_length_merge);
 	tcase_add_test(tc_dbsql, db_getinterfaceinfo_can_handle_interface_merges);
+	tcase_add_test(tc_dbsql, db_interface_merge_can_use_suffix_wildcards);
 	tcase_add_test(tc_dbsql, db_getinterfaceinfo_can_handle_interface_merges_with_long_name);
 	tcase_add_test(tc_dbsql, db_getinterfaceinfo_can_handle_invalid_input);
 	tcase_add_test(tc_dbsql, getqueryinterfacecount_can_count);

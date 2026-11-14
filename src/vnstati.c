@@ -199,7 +199,7 @@ void parseargs(IPARAMS *p, IMAGECONTENT *ic, int argc, char **argv)
 			p->help = 1;
 		} else if ((strcmp(argv[currentarg], "-i") == 0) || (strcmp(argv[currentarg], "--iface")) == 0 || (strcmp(argv[currentarg], "--interface") == 0)) {
 			if (currentarg + 1 < argc) {
-				if (strchr(argv[currentarg + 1], '+') != NULL) {
+				if (isifacemergeparam(argv[currentarg + 1])) {
 					if (strlen(argv[currentarg + 1]) > MAXIFPARAMLEN - 1) {
 						fprintf(stderr, "Error: Interface merge is limited to %d characters.\n", MAXIFPARAMLEN - 1);
 						exit(EXIT_FAILURE);
@@ -683,7 +683,7 @@ void parseargs(IPARAMS *p, IMAGECONTENT *ic, int argc, char **argv)
 				fprintf(stderr, "Unknown parameter \"%s\". Use --help for help.\n", argv[currentarg]);
 				exit(EXIT_FAILURE);
 			} else {
-				if (strchr(argv[currentarg], '+') != NULL) {
+				if (isifacemergeparam(argv[currentarg])) {
 					if (strlen(argv[currentarg]) > MAXIFPARAMLEN - 1) {
 						fprintf(stderr, "Error: Interface merge is limited to %d characters.\n", MAXIFPARAMLEN - 1);
 						exit(EXIT_FAILURE);
@@ -766,7 +766,7 @@ void handledatabase(IPARAMS *p, IMAGECONTENT *ic)
 	}
 	if (strlen(p->interface)) {
 		if (!db_getinterfacecountbyname(p->interface)) {
-			if (strchr(p->interface, '+') == NULL) {
+			if (!isifacemergeparam(p->interface)) {
 				for (i = 1; i <= cfg.ifacematchmethod; i++) {
 					found = db_setinterfacebyalias(p->interface, p->interface, i);
 					if (found) {

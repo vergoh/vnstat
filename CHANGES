@@ -4,6 +4,7 @@
    - Image output failed to build when available libGD had been built without
      FreeType support
  - New
+   - Add support for suffix wildcards to the interface merge syntax
    - Add --disable-freetype to configure to allow building image output without
      TrueType font support even if available libGD includes FreeType support
 

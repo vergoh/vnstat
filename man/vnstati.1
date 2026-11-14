@@ -314,8 +314,26 @@ Use
 instead of default or configured interface. It is also possible to merge the
 information of two or more interfaces using the
 .I interface1+interface2+...
-syntax. All provided interfaces must be unique and must exist in the database
-when the merge syntax is used. Optionally, depending on the
+syntax. A trailing
+.B *
+or
+.B %
+selects every interface whose name begins with the text before that character,
+so
+.I eth*
+and
+.I eth%
+both merge interfaces beginning with eth.
+.B %
+can be used to avoid possible shell expansion of
+.BR * .
+The wildcard is valid only as the last character of an interface name. It can
+be combined with
+.BR + ,
+for example
+.IR eth*+vn* .
+All matched interfaces must exist and be unique when the merge syntax is used.
+Optionally, depending on the
 .B InterfaceMatchMethod
 configuration setting,
 .I interface
@@ -509,6 +527,15 @@ Output traffic summary for interface eth0 to file /tmp/vnstat.png.
 .B "vnstati -vs -i eth0+eth1+eth2 -o /tmp/vnstat.png"
 Output traffic summary with hourly data under the normal summary for a merge of
 interfaces eth0, eth1 and eth2 to file /tmp/vnstat.png.
+
+.TP
+.B "vnstati -s -i eth*+vn% -o /tmp/vnstat.png"
+Output traffic summary for a merge of every interface whose name begins with
+eth or vn to file /tmp/vnstat.png. Quote
+.B *
+in the shell, or use
+.B %
+in its place.
 
 .TP
 .B "vnstati -h -c 15 -o /tmp/vnstat_h.png"

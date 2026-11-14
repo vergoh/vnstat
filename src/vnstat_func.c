@@ -169,7 +169,7 @@ void parseargs(PARAMS *p, const int argc, char **argv)
 			exit(EXIT_SUCCESS);
 		} else if ((strcmp(argv[currentarg], "-i") == 0) || (strcmp(argv[currentarg], "--iface") == 0) || (strcmp(argv[currentarg], "--interface") == 0)) {
 			if (currentarg + 1 < argc) {
-				if (strchr(argv[currentarg + 1], '+') != NULL) {
+				if (isifacemergeparam(argv[currentarg + 1])) {
 					if (strlen(argv[currentarg + 1]) > MAXIFPARAMLEN - 1) {
 						printf("Error: Interface merge is limited to %d characters.\n", MAXIFPARAMLEN - 1);
 						exit(EXIT_FAILURE);
@@ -599,7 +599,7 @@ void parseargs(PARAMS *p, const int argc, char **argv)
 				printf("Unknown parameter \"%s\". Use --help for help.\n", argv[currentarg]);
 				exit(EXIT_FAILURE);
 			} else {
-				if (strchr(argv[currentarg], '+') != NULL) {
+				if (isifacemergeparam(argv[currentarg])) {
 					if (strlen(argv[currentarg]) > MAXIFPARAMLEN - 1) {
 						printf("Error: Interface merge is limited to %d characters.\n", MAXIFPARAMLEN - 1);
 						exit(EXIT_FAILURE);
@@ -1325,13 +1325,17 @@ void handletrafficmeters(PARAMS *p)
 		return;
 	}
 
-	if (strchr(p->interface, '+') != NULL) {
+	if (isifacemergeparam(p->interface)) {
 		printf("This feature doesn't support interface merges (\"%s\"), ", p->interface);
 		for (i = 0; i < (int)strlen(p->interface); i++) {
 			if (p->interface[i] == '+') {
 				p->interface[i] = '\0';
 				break;
 			}
+		}
+		i = (int)strlen(p->interface);
+		if (i > 0 && (p->interface[i - 1] == '*' || p->interface[i - 1] == '%')) {
+			p->interface[i - 1] = '\0';
 		}
 		p->defaultiface = 0;
 		printf("using \"%s\" instead.\n", p->interface);
@@ -1491,7 +1495,7 @@ void validateinterface(PARAMS *p)
 	timeused_debug(__func__, 1);
 
 	if (!db_getinterfacecountbyname(p->interface)) {
-		if (strchr(p->interface, '+') == NULL) {
+		if (!isifacemergeparam(p->interface)) {
 			for (i = 1; i <= cfg.ifacematchmethod; i++) {
 				found = db_setinterfacebyalias(p->interface, p->interface, i);
 				if (found) {

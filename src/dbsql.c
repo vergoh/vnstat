@@ -16,6 +16,14 @@ int db_intransaction;
 /* prefixes in db_getdata_range leaves 946 bytes, keep the fragment under that */
 #define SQLERRLEN 900
 
+/* resolved interface id list pasted into queries that use SQLBUFLEN */
+#define MERGEDIDLISTMAX 3072
+
+static int queryinterfacepartisvalid(const char *part, const unsigned int len);
+static int ifacepartmatches(const char *name, const char *part, const unsigned int partlen);
+static int resolveifacemerge(const char *input, iflist **matched);
+static char *matchedidlist(iflist *matched);
+
 int db_open_ro(void)
 {
 	return db_open(0, 1);
@@ -453,6 +461,14 @@ uint64_t db_getinterfacecountbyname(const char *iface)
 	char sql[768], *inquery = NULL;
 	sqlite3_stmt *sqlstmt;
 
+	if (strchr(iface, '*') != NULL || strchr(iface, '%') != NULL) {
+		iflist *matched = NULL;
+
+		result = (uint64_t)resolveifacemerge(iface, &matched);
+		iflistfree(&matched);
+		return result;
+	}
+
 	if (strchr(iface, '+') == NULL) {
 		if (strlen(iface) > 0) {
 			sqlite3_snprintf(768, sql, "select count(*) from interface where name='%q'", iface);
@@ -539,6 +555,18 @@ char *db_getinterfaceidin(const char *iface)
 	sqlite3_stmt *sqlstmt;
 
 	result = NULL;
+	if (strchr(iface, '*') != NULL || strchr(iface, '%') != NULL) {
+		iflist *matched = NULL;
+
+		if (resolveifacemerge(iface, &matched) == 0) {
+			iflistfree(&matched);
+			return NULL;
+		}
+		result = matchedidlist(matched);
+		iflistfree(&matched);
+		return result;
+	}
+
 	inquery = getifaceinquery(iface);
 	if (inquery == NULL) {
 		return NULL;
@@ -708,7 +736,7 @@ int db_getinterfaceinfo(const char *iface, interfaceinfo *info)
 	sqlite3_int64 ifaceid;
 	sqlite3_stmt *sqlstmt;
 
-	if (strchr(iface, '+') == NULL) {
+	if (!isifacemergeparam(iface)) {
 		ifaceid = db_getinterfaceid(iface, 0);
 		if (ifaceid == 0) {
 			return 0;
@@ -1526,25 +1554,204 @@ void dbdatalistfree(dbdatalist **dbdata)
 	}
 }
 
-unsigned int getqueryinterfacecount(const char *input)
+int isifacemergeparam(const char *input)
 {
-	unsigned int i, ifacecount = 1;
-
-	if (!strlen(input) || input[0] == '+' || input[strlen(input) - 1] == '+') {
+	if (input == NULL || input[0] == '\0') {
 		return 0;
 	}
 
-	for (i = 0; i < (unsigned int)strlen(input); i++) {
+	return strchr(input, '+') != NULL || strchr(input, '*') != NULL || strchr(input, '%') != NULL;
+}
+
+static int queryinterfacepartisvalid(const char *part, const unsigned int len)
+{
+	unsigned int i;
+
+	if (len == 0) {
+		return 0;
+	}
+
+	for (i = 0; i < len; i++) {
+		if (part[i] == '*' || part[i] == '%') {
+			if (len < 2 || i != len - 1) {
+				return 0;
+			}
+		}
+	}
+
+	return 1;
+}
+
+static int ifacepartmatches(const char *name, const char *part, const unsigned int partlen)
+{
+	size_t namelen;
+
+	namelen = strlen(name);
+	if (partlen >= 2 && (part[partlen - 1] == '*' || part[partlen - 1] == '%')) {
+		if (namelen < (size_t)partlen - 1) {
+			return 0;
+		}
+		return strncmp(name, part, partlen - 1) == 0;
+	}
+
+	if (namelen != (size_t)partlen) {
+		return 0;
+	}
+	return memcmp(name, part, partlen) == 0;
+}
+
+static size_t matchedidlistlength(iflist *matched)
+{
+	iflist *item;
+	char idbuf[32];
+	size_t len = 0;
+
+	for (item = matched; item != NULL; item = item->next) {
+		if (len > 0) {
+			len++;
+		}
+		len += (size_t)snprintf(idbuf, sizeof(idbuf), "%" PRId64, (int64_t)item->id);
+	}
+
+	return len;
+}
+
+static char *matchedidlist(iflist *matched)
+{
+	iflist *item;
+	char *result;
+	size_t len, pos;
+
+	len = matchedidlistlength(matched);
+	if (len == 0 || len > MERGEDIDLISTMAX) {
+		return NULL;
+	}
+
+	result = malloc(len + 1);
+	if (result == NULL) {
+		panicexit(__FILE__, __LINE__);
+	}
+
+	pos = 0;
+	for (item = matched; item != NULL; item = item->next) {
+		if (pos > 0) {
+			result[pos++] = ',';
+		}
+		pos += (size_t)snprintf(result + pos, len + 1 - pos, "%" PRId64, (int64_t)item->id);
+	}
+	result[pos] = '\0';
+
+	return result;
+}
+
+/* match a merge expression against database interface names, a part is either */
+/* an exact name or a non-empty prefix with a trailing * or % wildcard. */
+static int resolveifacemerge(const char *input, iflist **matched)
+{
+	iflist *dbifl = NULL, *dbifl_i;
+	const char *part, *plus;
+	unsigned int partlen, partmatches;
+
+	*matched = NULL;
+
+	if (getqueryinterfacecount(input) == 0) {
+		return 0;
+	}
+
+	if (db_getiflist(&dbifl) <= 0) {
+		iflistfree(&dbifl);
+		return 0;
+	}
+
+	part = input;
+	while (part != NULL && part[0] != '\0') {
+		plus = strchr(part, '+');
+		if (plus == NULL) {
+			partlen = (unsigned int)strlen(part);
+		} else {
+			partlen = (unsigned int)(plus - part);
+		}
+
+		partmatches = 0;
+		dbifl_i = dbifl;
+		while (dbifl_i != NULL) {
+			if (ifacepartmatches(dbifl_i->interface, part, partlen)) {
+				if (iflistsearch(matched, dbifl_i->interface)) {
+					iflistfree(&dbifl);
+					iflistfree(matched);
+					return 0;
+				}
+				if (!iflistadd(matched, dbifl_i->interface, dbifl_i->id, 0)) {
+					iflistfree(&dbifl);
+					iflistfree(matched);
+					return 0;
+				}
+				partmatches++;
+			}
+			dbifl_i = dbifl_i->next;
+		}
+
+		if (partmatches == 0) {
+			iflistfree(&dbifl);
+			iflistfree(matched);
+			return 0;
+		}
+
+		if (plus == NULL) {
+			break;
+		}
+		part = plus + 1;
+	}
+
+	iflistfree(&dbifl);
+
+	if (*matched == NULL || matchedidlistlength(*matched) > MERGEDIDLISTMAX) {
+		iflistfree(matched);
+		return 0;
+	}
+
+	partmatches = 0;
+	dbifl_i = *matched;
+	while (dbifl_i != NULL) {
+		partmatches++;
+		dbifl_i = dbifl_i->next;
+	}
+
+	return (int)partmatches;
+}
+
+unsigned int getqueryinterfacecount(const char *input)
+{
+	unsigned int i, len, partstart, ifacecount = 1;
+
+	if (input == NULL) {
+		return 0;
+	}
+
+	len = (unsigned int)strlen(input);
+	if (!len || input[0] == '+' || input[len - 1] == '+') {
+		return 0;
+	}
+
+	partstart = 0;
+	for (i = 0; i < len; i++) {
 		if (input[i] == '\'' || input[i] == '"' || input[i] == '<' || input[i] == '>' || input[i] == ';' || input[i] == '\\') {
 			return 0;
 		}
 		if (input[i] == '+') {
 			if (i > 0 && input[i - 1] == '+') {
 				return 0;
-			} else {
-				ifacecount++;
 			}
+			if (!queryinterfacepartisvalid(input + partstart, i - partstart)) {
+				return 0;
+			}
+			ifacecount++;
+			partstart = i + 1;
 		}
+	}
+
+	if (!queryinterfacepartisvalid(input + partstart, len - partstart)) {
+		return 0;
 	}
 
 	return ifacecount;
@@ -1557,7 +1764,7 @@ char *getifaceinquery(const char *input)
 
 	ifacecount = getqueryinterfacecount(input);
 
-	if (ifacecount == 0) {
+	if (ifacecount == 0 || strchr(input, '*') != NULL || strchr(input, '%') != NULL) {
 		return NULL;
 	}
 

@@ -138,6 +138,20 @@ START_TEST(vnstat_parseargs_does_not_allow_too_long_interface_names_unless_it_is
 }
 END_TEST
 
+START_TEST(vnstat_parseargs_accepts_suffix_wildcard_longer_than_one_interface_name)
+{
+	PARAMS p;
+	char *argv[] = {"vnstat", "--iface", "1234567890123456789012345678901*", NULL};
+	int argc = sizeof(argv) / sizeof(char *) - 1;
+
+	initparams(&p);
+	suppress_output();
+	parseargs(&p, argc, argv);
+	ck_assert_str_eq(p.interface, "1234567890123456789012345678901*");
+	ck_assert_int_eq(p.defaultiface, 0);
+}
+END_TEST
+
 START_TEST(vnstat_parseargs_does_not_allow_too_long_interface_merges)
 {
 	PARAMS p;
@@ -1059,6 +1073,7 @@ void add_parseargs_tests(Suite *s)
 	tcase_add_test(tc_pa, vnstat_parseargs_can_modify_settings);
 	tcase_add_exit_test(tc_pa, vnstat_parseargs_does_not_allow_too_long_interface_names, 1);
 	tcase_add_test(tc_pa, vnstat_parseargs_does_not_allow_too_long_interface_names_unless_it_is_a_merge);
+	tcase_add_test(tc_pa, vnstat_parseargs_accepts_suffix_wildcard_longer_than_one_interface_name);
 	tcase_add_exit_test(tc_pa, vnstat_parseargs_does_not_allow_too_long_interface_merges, 1);
 	tcase_add_exit_test(tc_pa, vnstat_parseargs_style_requires_parameter, 1);
 	tcase_add_exit_test(tc_pa, vnstat_parseargs_style_checks_parameter, 1);
