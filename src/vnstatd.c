@@ -87,7 +87,10 @@ int main(int argc, char *argv[])
 		exit(EXIT_FAILURE);
 	}
 
-	detectboot(&s);
+	/* leave the stored boot time untouched when only initializing the database so that the next daemon start can still detect a reboot */
+	if (!s.initdb) {
+		detectboot(&s);
+	}
 	preparedatabase(&s);
 
 	if (s.initdb) {
