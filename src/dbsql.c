@@ -23,6 +23,8 @@ static int queryinterfacepartisvalid(const char *part, const unsigned int len);
 static int ifacepartmatches(const char *name, const char *part, const unsigned int partlen);
 static int resolveifacemerge(const char *input, iflist **matched);
 static char *matchedidlist(iflist *matched);
+static unsigned int idlistcount(const char *ids);
+static char *appendunresolvedaliasids(const char *input, char *ids);
 
 int db_open_ro(void)
 {
@@ -503,11 +505,12 @@ uint64_t db_getinterfacecountbyname(const char *iface)
 	}
 	sqlite3_finalize(sqlstmt);
 
-	/* consider merge query as invalid if not all requested interfaces are found or are not unique */
-	if (strchr(iface, '+') != NULL) {
-		if (result != getqueryinterfacecount(iface)) {
-			result = 0;
-		}
+	/* a merge is valid only when every part resolves to a distinct interface */
+	if (strchr(iface, '+') != NULL && result != getqueryinterfacecount(iface)) {
+		iflist *matched = NULL;
+
+		result = (uint64_t)resolveifacemerge(iface, &matched);
+		iflistfree(&matched);
 	}
 
 	return result;
@@ -591,6 +594,20 @@ char *db_getinterfaceidin(const char *iface)
 		db_errcode = rc;
 		snprintf(errorstring, 1024, "Failed to get interface id from database (\"name in\", %d): %s", rc, sqlite3_errmsg(db));
 		printe(PT_Error);
+	}
+
+	/* same rule as db_getinterfacecountbyname(): every part must resolve and aliases are consulted only when enabled */
+	if (strchr(iface, '+') != NULL) {
+		unsigned int partcount;
+
+		partcount = getqueryinterfacecount(iface);
+		if (cfg.ifacematchmethod > 0 && idlistcount(result) != partcount) {
+			result = appendunresolvedaliasids(iface, result);
+		}
+		if (idlistcount(result) != partcount) {
+			free(result);
+			return NULL;
+		}
 	}
 
 	return result;
@@ -1644,13 +1661,304 @@ static char *matchedidlist(iflist *matched)
 	return result;
 }
 
-/* match a merge expression against database interface names, a part is either */
-/* an exact name or a non-empty prefix with a trailing * or % wildcard. */
+static int partiswildcard(const char *part, const unsigned int partlen)
+{
+	return partlen >= 2 && (part[partlen - 1] == '*' || part[partlen - 1] == '%');
+}
+
+/* ascii case fold matches SQLite nocase, which does not follow the process locale */
+static int asciiprefixmatch(const char *text, const char *prefix, const size_t prefixlen, const int casesensitive)
+{
+	size_t i;
+	unsigned char tc, pc;
+
+	if (strlen(text) < prefixlen) {
+		return 0;
+	}
+
+	for (i = 0; i < prefixlen; i++) {
+		tc = (unsigned char)text[i];
+		pc = (unsigned char)prefix[i];
+		if (!casesensitive) {
+			if (tc >= 'A' && tc <= 'Z') {
+				tc = (unsigned char)(tc + ('a' - 'A'));
+			}
+			if (pc >= 'A' && pc <= 'Z') {
+				pc = (unsigned char)(pc + ('a' - 'A'));
+			}
+		}
+		if (tc != pc) {
+			return 0;
+		}
+	}
+
+	return 1;
+}
+
+static int aliaswildcardmatches(const char *alias, const char *part, const unsigned int prefixlen)
+{
+	if (cfg.ifacematchmethod < 1 || alias == NULL || alias[0] == '\0' || prefixlen == 0) {
+		return 0;
+	}
+
+	return asciiprefixmatch(alias, part, prefixlen, cfg.ifacematchmethod == 1);
+}
+
+static int resolvealiaspart(const char *part, const unsigned int partlen, char *name)
+{
+	char alias[MAXIFPARAMLEN];
+	int method;
+
+	name[0] = '\0';
+	if (cfg.ifacematchmethod < 1 || partlen == 0 || partlen >= MAXIFPARAMLEN) {
+		return 0;
+	}
+
+	memcpy(alias, part, partlen);
+	alias[partlen] = '\0';
+
+	for (method = 1; method <= cfg.ifacematchmethod; method++) {
+		if (db_setinterfacebyalias(name, alias, method)) {
+			return 1;
+		}
+	}
+
+	return 0;
+}
+
+typedef struct mergeif {
+	char name[MAXIFLEN];
+	char alias[32];
+	int64_t id;
+	struct mergeif *next;
+} mergeif;
+
+static void mergeiffree(mergeif **list)
+{
+	mergeif *prev;
+
+	while (*list != NULL) {
+		prev = *list;
+		*list = (*list)->next;
+		free(prev);
+	}
+}
+
+static int mergeifadd(mergeif **list, const char *name, const char *alias, const int64_t id)
+{
+	mergeif *newif, *iter;
+
+	newif = malloc(sizeof(mergeif));
+	if (newif == NULL) {
+		return 0;
+	}
+
+	newif->next = NULL;
+	strncpy_nt(newif->name, name, MAXIFLEN);
+	if (alias == NULL) {
+		newif->alias[0] = '\0';
+	} else {
+		strncpy_nt(newif->alias, alias, 32);
+	}
+	newif->id = id;
+
+	if (*list == NULL) {
+		*list = newif;
+		return 1;
+	}
+
+	iter = *list;
+	while (iter->next != NULL) {
+		iter = iter->next;
+	}
+	iter->next = newif;
+
+	return 1;
+}
+
+static mergeif *mergeiffind(mergeif *list, const char *name)
+{
+	while (list != NULL) {
+		if (strcmp(list->name, name) == 0) {
+			return list;
+		}
+		list = list->next;
+	}
+
+	return NULL;
+}
+
+/* same order as db_getiflist() so name-only wildcard id lists stay stable */
+static int mergeifload(mergeif **list)
+{
+	int rc;
+	const char *sql;
+	sqlite3_stmt *sqlstmt;
+
+	*list = NULL;
+	if (cfg.interfaceorder == 1) {
+		sql = "select name, id, alias from interface order by alias asc, name asc";
+	} else {
+		sql = "select name, id, alias from interface order by name asc";
+	}
+
+	if (debug > 1) {
+		printf("sql: %s\n", sql);
+	}
+
+	rc = sqlite3_prepare_v2(db, sql, -1, &sqlstmt, NULL);
+	if (rc != SQLITE_OK) {
+		db_errcode = rc;
+		snprintf(errorstring, 1024, "Failed to get interface list from database (%d): %s", rc, sqlite3_errmsg(db));
+		printe(PT_Error);
+		return -1;
+	}
+
+	rc = 0;
+	while (sqlite3_step(sqlstmt) == SQLITE_ROW) {
+		if (sqlite3_column_text(sqlstmt, 0) == NULL) {
+			continue;
+		}
+		if (!mergeifadd(list, (const char *)sqlite3_column_text(sqlstmt, 0), (const char *)sqlite3_column_text(sqlstmt, 2), (int64_t)sqlite3_column_int64(sqlstmt, 1))) {
+			mergeiffree(list);
+			rc = -1;
+			break;
+		}
+		rc++;
+	}
+	sqlite3_finalize(sqlstmt);
+
+	return rc;
+}
+
+static int addmergeiface(iflist **matched, const char *name, const int64_t id)
+{
+	if (iflistsearch(matched, name)) {
+		return -1;
+	}
+	if (!iflistadd(matched, name, id, 0)) {
+		return 0;
+	}
+
+	return 1;
+}
+
+static int resolvefail(mergeif **dbifl, iflist **matched)
+{
+	mergeiffree(dbifl);
+	iflistfree(matched);
+	return 0;
+}
+
+static unsigned int idlistcount(const char *ids)
+{
+	unsigned int count;
+	const char *p;
+
+	if (ids == NULL || ids[0] == '\0') {
+		return 0;
+	}
+
+	count = 1;
+	for (p = ids; *p != '\0'; p++) {
+		if (*p == ',') {
+			count++;
+		}
+	}
+
+	return count;
+}
+
+static int idlistcontains(const char *ids, const int64_t id)
+{
+	char token[32];
+	const char *p;
+	size_t tokenlen;
+
+	if (ids == NULL || ids[0] == '\0') {
+		return 0;
+	}
+
+	snprintf(token, sizeof(token), "%" PRId64, id);
+	tokenlen = strlen(token);
+	p = ids;
+	while (*p != '\0') {
+		if (strncmp(p, token, tokenlen) == 0 && (p[tokenlen] == '\0' || p[tokenlen] == ',')) {
+			return 1;
+		}
+		p = strchr(p, ',');
+		if (p == NULL) {
+			break;
+		}
+		p++;
+	}
+
+	return 0;
+}
+
+static char *appendunresolvedaliasids(const char *input, char *ids)
+{
+	const char *part, *plus;
+	unsigned int partlen;
+	char partbuf[MAXIFPARAMLEN], resolved[MAXIFLEN], idbuf[32], *expanded;
+	sqlite3_int64 ifaceid;
+	size_t idslen, addlen;
+
+	part = input;
+	while (part != NULL && part[0] != '\0') {
+		plus = strchr(part, '+');
+		if (plus == NULL) {
+			partlen = (unsigned int)strlen(part);
+		} else {
+			partlen = (unsigned int)(plus - part);
+		}
+
+		if (partlen > 0 && partlen < MAXIFPARAMLEN) {
+			memcpy(partbuf, part, partlen);
+			partbuf[partlen] = '\0';
+			if (db_getinterfaceid(partbuf, 0) == 0 && resolvealiaspart(part, partlen, resolved)) {
+				ifaceid = db_getinterfaceid(resolved, 0);
+				if (ifaceid != 0 && !idlistcontains(ids, (int64_t)ifaceid)) {
+					snprintf(idbuf, sizeof(idbuf), "%" PRId64, (int64_t)ifaceid);
+					addlen = strlen(idbuf);
+					idslen = ids == NULL ? 0 : strlen(ids);
+					expanded = realloc(ids, idslen + (idslen > 0 ? 1 : 0) + addlen + 1);
+					if (expanded == NULL) {
+						free(ids);
+						panicexit(__FILE__, __LINE__);
+					}
+					ids = expanded;
+					if (idslen > 0) {
+						ids[idslen] = ',';
+						memcpy(ids + idslen + 1, idbuf, addlen + 1);
+					} else {
+						memcpy(ids, idbuf, addlen + 1);
+					}
+				}
+			}
+		}
+
+		if (plus == NULL) {
+			break;
+		}
+		part = plus + 1;
+	}
+
+	return ids;
+}
+
+/* match a merge expression against database interfaces. a part is an exact */
+/* name, an alias selected with InterfaceMatchMethod, or a prefix with a */
+/* trailing * or % wildcard. wildcards match names and, when alias matching */
+/* is enabled, alias prefixes. */
 static int resolveifacemerge(const char *input, iflist **matched)
 {
-	iflist *dbifl = NULL, *dbifl_i;
+	mergeif *dbifl = NULL, *dbifl_i;
+	iflist *matched_i;
 	const char *part, *plus;
 	unsigned int partlen, partmatches;
+	int wildcard, added, matchedpart;
+	char resolved[MAXIFLEN];
 
 	*matched = NULL;
 
@@ -1658,8 +1966,8 @@ static int resolveifacemerge(const char *input, iflist **matched)
 		return 0;
 	}
 
-	if (db_getiflist(&dbifl) <= 0) {
-		iflistfree(&dbifl);
+	if (mergeifload(&dbifl) <= 0) {
+		mergeiffree(&dbifl);
 		return 0;
 	}
 
@@ -1673,28 +1981,36 @@ static int resolveifacemerge(const char *input, iflist **matched)
 		}
 
 		partmatches = 0;
+		wildcard = partiswildcard(part, partlen);
 		dbifl_i = dbifl;
 		while (dbifl_i != NULL) {
-			if (ifacepartmatches(dbifl_i->interface, part, partlen)) {
-				if (iflistsearch(matched, dbifl_i->interface)) {
-					iflistfree(&dbifl);
-					iflistfree(matched);
-					return 0;
-				}
-				if (!iflistadd(matched, dbifl_i->interface, dbifl_i->id, 0)) {
-					iflistfree(&dbifl);
-					iflistfree(matched);
-					return 0;
+			matchedpart = ifacepartmatches(dbifl_i->name, part, partlen);
+			if (!matchedpart && wildcard) {
+				matchedpart = aliaswildcardmatches(dbifl_i->alias, part, partlen - 1);
+			}
+			if (matchedpart) {
+				added = addmergeiface(matched, dbifl_i->name, dbifl_i->id);
+				if (added <= 0) {
+					return resolvefail(&dbifl, matched);
 				}
 				partmatches++;
 			}
 			dbifl_i = dbifl_i->next;
 		}
 
+		if (partmatches == 0 && !wildcard && resolvealiaspart(part, partlen, resolved)) {
+			dbifl_i = mergeiffind(dbifl, resolved);
+			if (dbifl_i != NULL) {
+				added = addmergeiface(matched, dbifl_i->name, dbifl_i->id);
+				if (added <= 0) {
+					return resolvefail(&dbifl, matched);
+				}
+				partmatches++;
+			}
+		}
+
 		if (partmatches == 0) {
-			iflistfree(&dbifl);
-			iflistfree(matched);
-			return 0;
+			return resolvefail(&dbifl, matched);
 		}
 
 		if (plus == NULL) {
@@ -1703,7 +2019,7 @@ static int resolveifacemerge(const char *input, iflist **matched)
 		part = plus + 1;
 	}
 
-	iflistfree(&dbifl);
+	mergeiffree(&dbifl);
 
 	if (*matched == NULL || matchedidlistlength(*matched) > MERGEDIDLISTMAX) {
 		iflistfree(matched);
@@ -1711,10 +2027,10 @@ static int resolveifacemerge(const char *input, iflist **matched)
 	}
 
 	partmatches = 0;
-	dbifl_i = *matched;
-	while (dbifl_i != NULL) {
+	matched_i = *matched;
+	while (matched_i != NULL) {
 		partmatches++;
-		dbifl_i = dbifl_i->next;
+		matched_i = matched_i->next;
 	}
 
 	return (int)partmatches;

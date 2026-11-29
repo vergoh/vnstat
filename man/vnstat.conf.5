@@ -107,7 +107,16 @@ beginning of the interface alias.
 Methods will be evaluated in the order described above resulting in exact
 interface matches always taking precedence. If any interface alias matching
 method results in multiple matches then the interface with the highest total
-traffic will be used. (vnstat and vnstati only)
+traffic will be used. The same rules are applied to each part of a merge
+query. A trailing
+.B *
+or
+.B %
+on a merge part selects every interface whose name begins with that prefix.
+When alias matching is enabled, the wildcard also selects every interface
+whose alias begins with that prefix. Method 1 compares the alias prefix case
+sensitively and methods 2 and 3 compare it case insensitively. (vnstat and
+vnstati only)
 
 .TP
 .B InterfaceOrder

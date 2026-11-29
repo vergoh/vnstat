@@ -332,18 +332,20 @@ be combined with
 .BR + ,
 for example
 .IR eth*+vn* .
-All matched interfaces must exist and be unique when the merge syntax is used.
 Optionally, depending on the
 .B InterfaceMatchMethod
-configuration setting,
-.I interface
-can be replaced with
+configuration setting, an interface name can be replaced with an
 .I alias
 previously set using
 .BR "vnstat --setalias" .
-Merge syntax isn't supported when
-.I alias
-is used. The
+Each part of the merge syntax is matched the same way. An exact interface
+name match takes precedence over an alias match. When a non-wildcard alias
+matches more than one interface, the interface with the highest total traffic
+is used. A trailing wildcard also matches the beginning of an alias when alias
+matching is enabled. Method 1 matches that alias prefix case sensitively and
+methods 2 and 3 match it case insensitively. Every interface matched by a
+wildcard is included. All matched interfaces must exist and be unique when the
+merge syntax is used. The
 .B "-i, --iface"
 option is optional and
 .I interface
