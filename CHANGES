@@ -6,6 +6,9 @@
    - Daemon --initdb updated the stored system boot time before exiting,
      preventing the following daemon start from detecting a reboot which could
      result in an incorrect 4 GiB traffic increase getting recorded
+   - 64bitInterfaceCounters set to 1 could still apply 32-bit rollover
+     calculation when counters stayed below 4 GiB, recording about 4 GiB after
+     a counter decrease on a fast interface
  - New
    - Add support for suffix wildcards to the interface merge syntax
    - Support aliases with optional wildcards in interace merge syntax when

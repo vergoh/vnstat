@@ -615,7 +615,7 @@ int processifinfo(DSTATE *s, datacache **dc)
 
 		/* workaround for interface drivers using only 32-bit range with 64-bit interface counters, */
 		/* active only when automatic detection is enabled and all values are within 32-bit range */
-		if (cfg.is64bit == -2 || !detected64bit) {
+		if (cfg.is64bit == -2 && !detected64bit) {
 			if ((rxchange / (uint64_t)interval / 1024 / 1024 * 8) > BWMAX || (txchange / (uint64_t)interval / 1024 / 1024 * 8) > BWMAX) {
 				ifinfo.is64bit = 0;
 				rxchange = countercalc(&(*dc)->currx, &ifinfo.rx, 0);

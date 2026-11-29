@@ -1439,6 +1439,190 @@ START_TEST(processifinfo_adds_zero_traffic_when_over_limit)
 }
 END_TEST
 
+START_TEST(processifinfo_discards_counter_drop_when_forced_64bit)
+{
+	int ret;
+	DSTATE s;
+	initdstate(&s);
+	suppress_output();
+	debug = 1;
+
+	cfg.is64bit = 1;
+	cfg.trafficlessentries = 0;
+	ifinfo.is64bit = 1;
+	ifinfo.rx = 0;
+	ifinfo.tx = 0;
+	ifinfo.timestamp = 250;
+
+	ck_assert_int_eq(datacache_count(&s.dcache), 0);
+	ret = datacache_add(&s.dcache, "ethsomething", 0);
+	ck_assert_int_eq(ret, 1);
+	s.dcache->currx = 1048576;
+	s.dcache->curtx = 1048576;
+	s.dcache->updated = 230;
+
+	ret = ibwadd("ethsomething", 10000);
+	ck_assert_int_eq(ret, 1);
+
+	ret = processifinfo(&s, &s.dcache);
+	ck_assert_int_eq(ret, 1);
+
+	ck_assert_int_eq(s.dcache->currx, 0);
+	ck_assert_int_eq(s.dcache->curtx, 0);
+	ck_assert_int_eq(s.dcache->updated, 250);
+	ck_assert_ptr_eq(s.dcache->log, NULL);
+
+	datacache_clear(&s.dcache);
+}
+END_TEST
+
+START_TEST(processifinfo_keeps_32bit_rollover_in_automatic_mode)
+{
+	int ret;
+	DSTATE s;
+	initdstate(&s);
+	suppress_output();
+	debug = 1;
+
+	cfg.is64bit = -2;
+	ifinfo.is64bit = 1;
+	ifinfo.rx = 500;
+	ifinfo.tx = 500;
+	ifinfo.timestamp = 250;
+
+	ck_assert_int_eq(datacache_count(&s.dcache), 0);
+	ret = datacache_add(&s.dcache, "ethsomething", 0);
+	ck_assert_int_eq(ret, 1);
+	s.dcache->currx = MAX32 - 1000;
+	s.dcache->curtx = MAX32 - 1000;
+	s.dcache->updated = 230;
+
+	ret = ibwadd("ethsomething", 10000);
+	ck_assert_int_eq(ret, 1);
+
+	ret = processifinfo(&s, &s.dcache);
+	ck_assert_int_eq(ret, 1);
+
+	ck_assert_int_eq(s.dcache->currx, 500);
+	ck_assert_int_eq(s.dcache->curtx, 500);
+	ck_assert_ptr_ne(s.dcache->log, NULL);
+	ck_assert_int_eq(s.dcache->log->rx, 1500);
+	ck_assert_int_eq(s.dcache->log->tx, 1500);
+
+	datacache_clear(&s.dcache);
+}
+END_TEST
+
+START_TEST(processifinfo_skips_32bit_fallback_after_64bit_sample)
+{
+	int ret;
+	DSTATE s;
+	initdstate(&s);
+	suppress_output();
+	debug = 1;
+
+	cfg.is64bit = -2;
+	cfg.trafficlessentries = 0;
+	ifinfo.is64bit = 1;
+	ifinfo.rx = MAX32 + 1100;
+	ifinfo.tx = 0;
+	ifinfo.timestamp = 250;
+
+	ck_assert_int_eq(datacache_count(&s.dcache), 0);
+	ret = datacache_add(&s.dcache, "ethsomething", 0);
+	ck_assert_int_eq(ret, 1);
+	s.dcache->currx = MAX32 + 1000;
+	s.dcache->curtx = 1048576;
+	s.dcache->updated = 230;
+
+	ret = ibwadd("ethsomething", 10000);
+	ck_assert_int_eq(ret, 1);
+
+	ret = processifinfo(&s, &s.dcache);
+	ck_assert_int_eq(ret, 1);
+
+	ck_assert(s.dcache->currx == (MAX32 + 1100));
+	ck_assert_int_eq(s.dcache->curtx, 0);
+	ck_assert_ptr_eq(s.dcache->log, NULL);
+
+	datacache_clear(&s.dcache);
+}
+END_TEST
+
+START_TEST(processifinfo_keeps_32bit_rollover_when_forced_32bit)
+{
+	int ret;
+	DSTATE s;
+	initdstate(&s);
+	suppress_output();
+	debug = 1;
+
+	cfg.is64bit = 0;
+	ifinfo.is64bit = 0;
+	ifinfo.rx = 500;
+	ifinfo.tx = 500;
+	ifinfo.timestamp = 250;
+
+	ck_assert_int_eq(datacache_count(&s.dcache), 0);
+	ret = datacache_add(&s.dcache, "ethsomething", 0);
+	ck_assert_int_eq(ret, 1);
+	s.dcache->currx = MAX32 - 1000;
+	s.dcache->curtx = MAX32 - 1000;
+	s.dcache->updated = 230;
+
+	ret = ibwadd("ethsomething", 10000);
+	ck_assert_int_eq(ret, 1);
+
+	ret = processifinfo(&s, &s.dcache);
+	ck_assert_int_eq(ret, 1);
+
+	ck_assert_int_eq(s.dcache->currx, 500);
+	ck_assert_int_eq(s.dcache->curtx, 500);
+	ck_assert_ptr_ne(s.dcache->log, NULL);
+	ck_assert_int_eq(s.dcache->log->rx, 1500);
+	ck_assert_int_eq(s.dcache->log->tx, 1500);
+
+	datacache_clear(&s.dcache);
+}
+END_TEST
+
+START_TEST(processifinfo_adds_traffic_when_forced_64bit)
+{
+	int ret;
+	DSTATE s;
+	initdstate(&s);
+	suppress_output();
+	debug = 1;
+
+	cfg.is64bit = 1;
+	ifinfo.is64bit = 1;
+	ifinfo.rx = 1500;
+	ifinfo.tx = 2600;
+	ifinfo.timestamp = 250;
+
+	ck_assert_int_eq(datacache_count(&s.dcache), 0);
+	ret = datacache_add(&s.dcache, "ethsomething", 0);
+	ck_assert_int_eq(ret, 1);
+	s.dcache->currx = 1000;
+	s.dcache->curtx = 2000;
+	s.dcache->updated = 230;
+
+	ret = ibwadd("ethsomething", 10000);
+	ck_assert_int_eq(ret, 1);
+
+	ret = processifinfo(&s, &s.dcache);
+	ck_assert_int_eq(ret, 1);
+
+	ck_assert_int_eq(s.dcache->currx, 1500);
+	ck_assert_int_eq(s.dcache->curtx, 2600);
+	ck_assert_ptr_ne(s.dcache->log, NULL);
+	ck_assert_int_eq(s.dcache->log->rx, 500);
+	ck_assert_int_eq(s.dcache->log->tx, 600);
+
+	datacache_clear(&s.dcache);
+}
+END_TEST
+
 START_TEST(datacache_status_can_handle_nothing)
 {
 	datacache *dcache;
@@ -1673,6 +1857,11 @@ void add_daemon_tests(Suite *s)
 	tcase_add_test(tc_daemon, processifinfo_does_not_add_traffic_when_over_limit);
 	tcase_add_test(tc_daemon, processifinfo_does_not_add_add_traffic_when_over_limit_with_64bit);
 	tcase_add_test(tc_daemon, processifinfo_adds_zero_traffic_when_over_limit);
+	tcase_add_test(tc_daemon, processifinfo_discards_counter_drop_when_forced_64bit);
+	tcase_add_test(tc_daemon, processifinfo_keeps_32bit_rollover_in_automatic_mode);
+	tcase_add_test(tc_daemon, processifinfo_skips_32bit_fallback_after_64bit_sample);
+	tcase_add_test(tc_daemon, processifinfo_keeps_32bit_rollover_when_forced_32bit);
+	tcase_add_test(tc_daemon, processifinfo_adds_traffic_when_forced_64bit);
 	tcase_add_test(tc_daemon, datacache_status_can_handle_nothing);
 	tcase_add_test(tc_daemon, datacache_status_can_show_limits);
 	tcase_add_test(tc_daemon, datacache_status_has_no_issues_with_large_number_of_interfaces);
