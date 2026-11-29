@@ -11,7 +11,7 @@
      a counter decrease on a fast interface
  - New
    - Add support for suffix wildcards to the interface merge syntax
-   - Support aliases with optional wildcards in interace merge syntax when
+   - Support aliases with optional wildcards in interface merge syntax when
      InterfaceMatchMethod allows alias matching
    - Add --disable-freetype to configure to allow building image output without
      TrueType font support even if available libGD includes FreeType support
