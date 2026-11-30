@@ -279,6 +279,39 @@ START_TEST(showxml_strips_control_chars_in_alias)
 }
 END_TEST
 
+START_TEST(showxml_percentile_average_total)
+{
+	const char *expected = "<average><rx_bytes_per_second>150</rx_bytes_per_second><tx_bytes_per_second>300</tx_bytes_per_second><total_bytes_per_second>451</total_bytes_per_second></average>";
+	char buffer[2048];
+	uint64_t entry;
+	int ret, pipe, len;
+	memset(&buffer, '\0', sizeof(buffer));
+
+	entry = get_timestamp(2001, 1, 1, 0, 0);
+
+	ret = db_open_rw(1);
+	ck_assert_int_eq(ret, 1);
+	ret = db_addinterface("eth0");
+	ck_assert_int_eq(ret, 1);
+	ret = db_addtraffic_dated("eth0", 30300, 60300, entry);
+	ck_assert_int_eq(ret, 1);
+	ret = db_addtraffic_dated("eth0", 60000, 120000, entry + 300);
+	ck_assert_int_eq(ret, 1);
+	ret = db_setupdated("eth0", (time_t)(entry + 300));
+	ck_assert_int_eq(ret, 1);
+
+	pipe = pipe_output();
+	showxml("eth0", 'p', "", "");
+	fflush(stdout);
+	len = (int)read(pipe, buffer, sizeof(buffer) - 1);
+	ck_assert_int_gt(len, 1);
+
+	ck_assert_msg(strstr(buffer, expected) != NULL, "expected [%s] in output:\n%s", expected, buffer);
+	ret = db_close();
+	ck_assert_int_eq(ret, 1);
+}
+END_TEST
+
 START_TEST(showjson_escapes_alias)
 {
 	/* "alias":"Café's \"Guest & IoT\" <5G>", */
@@ -1307,6 +1340,7 @@ void add_database_tests(Suite *s)
 	tcase_add_test(tc_db, database_outputs_do_not_crash);
 	tcase_add_test(tc_db, showxml_escapes_alias);
 	tcase_add_test(tc_db, showxml_strips_control_chars_in_alias);
+	tcase_add_test(tc_db, showxml_percentile_average_total);
 	tcase_add_test(tc_db, showjson_escapes_alias);
 	tcase_add_test(tc_db, showjson_escapes_backslash_and_control_chars_in_alias);
 	tcase_add_exit_test(tc_db, database_showdb_exists_for_invalid_interface, 1);
