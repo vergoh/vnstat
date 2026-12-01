@@ -145,7 +145,7 @@ void xmlpercentile(const interfaceinfo *ifaceinfo)
 	printf("   <average>");
 	printf("<rx_bytes_per_second>%" PRIu64 "</rx_bytes_per_second>", (uint64_t)((double)pdata.sumrx / (double)(pdata.count * 300)));
 	printf("<tx_bytes_per_second>%" PRIu64 "</tx_bytes_per_second>", (uint64_t)((double)pdata.sumtx / (double)(pdata.count * 300)));
-	printf("<total_bytes_per_second>%" PRIu64 "</total_bytes_per_second>", (uint64_t)((double)pdata.sumrx + (double)pdata.sumtx / (double)(pdata.count * 300)));
+	printf("<total_bytes_per_second>%" PRIu64 "</total_bytes_per_second>", (uint64_t)(((double)pdata.sumrx + (double)pdata.sumtx) / (double)(pdata.count * 300)));
 	printf("</average>\n");
 
 	printf("   <maximum>");
