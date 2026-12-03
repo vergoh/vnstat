@@ -1792,6 +1792,125 @@ START_TEST(rescandatabaseforinterfaces_adds_missing_interfaces_to_update_list)
 }
 END_TEST
 
+START_TEST(flushcachetodisk_keeps_flushing_after_removing_empty_interface)
+{
+	int ret;
+	DSTATE s;
+	datacache *earlier, *gone, *later;
+	interfaceinfo info;
+	dbdatalist *datalist = NULL;
+	dbdatalistinfo datainfo;
+	time_t updated = 1700000000;
+	time_t sample;
+
+	initdstate(&s);
+	disable_logprints();
+	ck_assert_int_eq(remove_directory(TESTDIR), 1);
+	ck_assert_int_eq(clean_testdbdir(), 1);
+	strncpy_nt(cfg.dbdir, TESTDBDIR, 512);
+
+	ret = db_open_rw(1);
+	ck_assert_int_eq(ret, 1);
+	ret = db_addinterface("ethlater");
+	ck_assert_int_eq(ret, 1);
+	ret = db_addinterface("ethgone");
+	ck_assert_int_eq(ret, 1);
+	ret = db_addinterface("ethearlier");
+	ck_assert_int_eq(ret, 1);
+	ret = db_setactive("ethearlier", 0);
+	ck_assert_int_eq(ret, 1);
+	ret = db_setactive("ethlater", 0);
+	ck_assert_int_eq(ret, 1);
+
+	/* prepended list: ethearlier -> ethgone -> ethlater */
+	ret = datacache_add(&s.dcache, "ethlater", 0);
+	ck_assert_int_eq(ret, 1);
+	ret = datacache_add(&s.dcache, "ethgone", 0);
+	ck_assert_int_eq(ret, 1);
+	ret = datacache_add(&s.dcache, "ethearlier", 0);
+	ck_assert_int_eq(ret, 1);
+
+	earlier = s.dcache;
+	gone = earlier->next;
+	later = gone->next;
+	ck_assert_str_eq(earlier->interface, "ethearlier");
+	ck_assert_str_eq(gone->interface, "ethgone");
+	ck_assert_str_eq(later->interface, "ethlater");
+	ck_assert_ptr_eq(later->next, NULL);
+
+	sample = (time(NULL) / 300) * 300;
+
+	earlier->active = 1;
+	earlier->currx = 1000;
+	earlier->curtx = 2000;
+	earlier->updated = updated;
+	ret = xferlog_add(&earlier->log, sample, 111, 222);
+	ck_assert_int_eq(ret, 1);
+
+	gone->active = 0;
+	gone->currx = 0;
+	gone->curtx = 0;
+	gone->updated = updated;
+
+	later->active = 1;
+	later->currx = 3000;
+	later->curtx = 4000;
+	later->updated = updated + 60;
+	ret = xferlog_add(&later->log, sample, 333, 444);
+	ck_assert_int_eq(ret, 1);
+
+	flushcachetodisk(&s);
+
+	ck_assert_int_eq(db_getinterfacecountbyname("ethgone"), 0);
+	ck_assert_int_eq(db_getinterfacecountbyname("ethearlier"), 1);
+	ck_assert_int_eq(db_getinterfacecountbyname("ethlater"), 1);
+
+	ret = db_getinterfaceinfo("ethearlier", &info);
+	ck_assert_int_eq(ret, 1);
+	ck_assert_int_eq(info.active, 1);
+	ck_assert_int_eq(info.updated, updated);
+	ck_assert_int_eq(info.rxcounter, 1000);
+	ck_assert_int_eq(info.txcounter, 2000);
+	ck_assert_int_eq(info.rxtotal, 111);
+	ck_assert_int_eq(info.txtotal, 222);
+
+	ret = db_getdata(&datalist, &datainfo, "ethearlier", "fiveminute", 2);
+	ck_assert_int_eq(ret, 1);
+	ck_assert_int_eq(datainfo.count, 1);
+	ck_assert_ptr_ne(datalist, NULL);
+	ck_assert_int_eq(datalist->rx, 111);
+	ck_assert_int_eq(datalist->tx, 222);
+	dbdatalistfree(&datalist);
+
+	ret = db_getinterfaceinfo("ethlater", &info);
+	ck_assert_int_eq(ret, 1);
+	ck_assert_int_eq(info.active, 1);
+	ck_assert_int_eq(info.updated, updated + 60);
+	ck_assert_int_eq(info.rxcounter, 3000);
+	ck_assert_int_eq(info.txcounter, 4000);
+	ck_assert_int_eq(info.rxtotal, 333);
+	ck_assert_int_eq(info.txtotal, 444);
+
+	ret = db_getdata(&datalist, &datainfo, "ethlater", "fiveminute", 2);
+	ck_assert_int_eq(ret, 1);
+	ck_assert_int_eq(datainfo.count, 1);
+	ck_assert_ptr_ne(datalist, NULL);
+	ck_assert_int_eq(datalist->rx, 333);
+	ck_assert_int_eq(datalist->tx, 444);
+	dbdatalistfree(&datalist);
+
+	ck_assert_ptr_eq(earlier->log, NULL);
+	ck_assert_ptr_eq(later->log, NULL);
+	ck_assert_int_eq(datacache_count(&s.dcache), 3);
+	ck_assert_str_eq(gone->interface, "ethgone");
+
+	ret = db_close();
+	ck_assert_int_eq(ret, 1);
+
+	datacache_clear(&s.dcache);
+}
+END_TEST
+
 void add_daemon_tests(Suite *s)
 {
 	TCase *tc_daemon = tcase_create("Daemon");
@@ -1849,6 +1968,7 @@ void add_daemon_tests(Suite *s)
 	tcase_add_test(tc_daemon, handledatabaseerror_does_not_exit_if_limit_is_not_exceeded);
 	tcase_add_exit_test(tc_daemon, handledatabaseerror_exits_if_limit_is_exceeded, 1);
 	tcase_add_test(tc_daemon, cleanremovedinterfaces_allows_interfaces_to_be_removed);
+	tcase_add_test(tc_daemon, flushcachetodisk_keeps_flushing_after_removing_empty_interface);
 	tcase_add_test(tc_daemon, processifinfo_syncs_when_needed);
 	tcase_add_test(tc_daemon, processifinfo_skips_update_if_timestamps_make_no_sense);
 	tcase_add_exit_test(tc_daemon, processifinfo_exits_if_timestamps_really_make_no_sense, 1);

@@ -715,9 +715,11 @@ void flushcachetodisk(DSTATE *s)
 					if (!db_removeinterface(iterator->interface)) {
 						if (db_errcode) {
 							handledatabaseerror(s);
+							break;
 						}
 					}
-					break;
+					iterator = iterator->next;
+					continue;
 				}
 			}
 		}

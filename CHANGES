@@ -9,6 +9,8 @@
    - 64bitInterfaceCounters set to 1 could still apply 32-bit rollover
      calculation when counters stayed below 4 GiB, recording about 4 GiB after
      a counter decrease on a fast interface
+   - Daemon could discard cached traffic for some of the remaining interfaces
+     when automatically removing a disabled interface that had never seen data
  - New
    - Add support for suffix wildcards to the interface merge syntax
    - Support aliases with optional wildcards in interface merge syntax when
