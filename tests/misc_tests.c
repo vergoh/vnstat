@@ -823,6 +823,29 @@ START_TEST(issametimeslot_knows_its_slots)
 }
 END_TEST
 
+START_TEST(issametimeslot_follows_monthrotate)
+{
+	time_t entry;
+
+	cfg.monthrotate = 15;
+	cfg.monthrotateyears = 0;
+	entry = (time_t)get_timestamp(2026, 1, 1, 0, 0);
+
+	ck_assert_int_eq(issametimeslot(LT_Month, entry, (time_t)get_timestamp(2026, 1, 15, 0, 0)), 1);
+	ck_assert_int_eq(issametimeslot(LT_Month, entry, (time_t)get_timestamp(2026, 2, 14, 23, 59)), 1);
+	ck_assert_int_eq(issametimeslot(LT_Month, entry, (time_t)get_timestamp(2026, 2, 15, 0, 0)), 0);
+
+	/* only months are affected without MonthRotateAffectsYears */
+	ck_assert_int_eq(issametimeslot(LT_Day, entry, (time_t)get_timestamp(2026, 1, 2, 0, 0)), 0);
+	ck_assert_int_eq(issametimeslot(LT_Year, entry, (time_t)get_timestamp(2026, 12, 31, 23, 59)), 1);
+	ck_assert_int_eq(issametimeslot(LT_Year, entry, (time_t)get_timestamp(2027, 1, 14, 23, 59)), 0);
+
+	cfg.monthrotateyears = 1;
+	ck_assert_int_eq(issametimeslot(LT_Year, entry, (time_t)get_timestamp(2027, 1, 14, 23, 59)), 1);
+	ck_assert_int_eq(issametimeslot(LT_Year, entry, (time_t)get_timestamp(2027, 1, 15, 0, 0)), 0);
+}
+END_TEST
+
 START_TEST(getperiodseconds_knows_fixed_not_ongoing_periods)
 {
 	time_t entry, created, updated;
@@ -933,6 +956,28 @@ START_TEST(getperiodseconds_knows_spent_ongoing_time_when_created_mid_period)
 
 	/* LT_Top always returns the same value */
 	ck_assert_int_eq(getperiodseconds(LT_Top, entry, updated, created, 1), 86400);
+}
+END_TEST
+
+START_TEST(getperiodseconds_follows_monthrotate)
+{
+	time_t entry, created, updated;
+
+	cfg.monthrotate = 15;
+	cfg.monthrotateyears = 1;
+	entry = (time_t)get_timestamp(2026, 1, 1, 0, 0);
+
+	/* database created before the time period which began on 2026-01-15 */
+	created = (time_t)get_timestamp(2026, 1, 10, 0, 0);
+	updated = (time_t)get_timestamp(2026, 1, 25, 0, 0);
+	ck_assert_int_eq(getperiodseconds(LT_Month, entry, updated, created, 1), 10 * 86400);
+	ck_assert_int_eq(getperiodseconds(LT_Year, entry, updated, created, 1), 10 * 86400);
+
+	/* database created during the time period */
+	created = (time_t)get_timestamp(2026, 1, 20, 0, 0);
+	updated = (time_t)get_timestamp(2026, 2, 10, 0, 0);
+	ck_assert_int_eq(getperiodseconds(LT_Month, entry, updated, created, 1), 21 * 86400);
+	ck_assert_int_eq(getperiodseconds(LT_Year, entry, updated, created, 1), 21 * 86400);
 }
 END_TEST
 
@@ -1143,6 +1188,52 @@ START_TEST(getestimates_still_has_a_crystal_ball_when_created_mid_year_period)
 }
 END_TEST
 
+START_TEST(getestimates_follows_monthrotate)
+{
+	time_t entry, created, updated;
+	uint64_t rx, tx;
+	dbdatalist *datalist = NULL;
+
+	cfg.monthrotate = 15;
+	cfg.monthrotateyears = 1;
+	entry = (time_t)get_timestamp(2026, 1, 1, 0, 0);
+
+	/* 86400000 rx and 172800000 tx per day in all cases */
+
+	/* January covers the 31 days from 2026-01-15 to 2026-02-14 */
+	created = (time_t)get_timestamp(2010, 1, 1, 0, 0);
+	updated = (time_t)get_timestamp(2026, 2, 14, 0, 0);
+	ck_assert_int_eq(dbdatalistadd(&datalist, 2592000000, 5184000000, entry, 1), 1);
+	getestimates(&rx, &tx, LT_Month, updated, created, &datalist);
+	ck_assert_int_eq(rx, 2678400000);
+	ck_assert_int_eq(tx, 5356800000);
+
+	/* 365 days from 2026-01-15 to 2027-01-14 */
+	getestimates(&rx, &tx, LT_Year, updated, created, &datalist);
+	ck_assert_int_eq(rx, 31536000000);
+	ck_assert_int_eq(tx, 63072000000);
+	dbdatalistfree(&datalist);
+
+	/* database created before the time period but after the first day of the month */
+	created = (time_t)get_timestamp(2026, 1, 10, 0, 0);
+	updated = (time_t)get_timestamp(2026, 1, 25, 0, 0);
+	ck_assert_int_eq(dbdatalistadd(&datalist, 864000000, 1728000000, entry, 1), 1);
+	getestimates(&rx, &tx, LT_Month, updated, created, &datalist);
+	ck_assert_int_eq(rx, 2678400000);
+	ck_assert_int_eq(tx, 5356800000);
+	dbdatalistfree(&datalist);
+
+	/* database created during the time period, 21 days seen and 26 days to be seen */
+	created = (time_t)get_timestamp(2026, 1, 20, 0, 0);
+	updated = (time_t)get_timestamp(2026, 2, 10, 0, 0);
+	ck_assert_int_eq(dbdatalistadd(&datalist, 1814400000, 3628800000, entry, 1), 1);
+	getestimates(&rx, &tx, LT_Month, updated, created, &datalist);
+	ck_assert_int_eq(rx, 2246400000);
+	ck_assert_int_eq(tx, 4492800000);
+	dbdatalistfree(&datalist);
+}
+END_TEST
+
 START_TEST(ishelprequest_knows_what_a_help_request_is)
 {
 	ck_assert_int_eq(ishelprequest("--help"), 1);
@@ -1264,16 +1355,19 @@ void add_misc_tests(Suite *s)
 	tcase_add_test(tc_misc, issametimeslot_handles_updates_before_the_entry_time);
 	tcase_add_test(tc_misc, issametimeslot_knows_simple_slots);
 	tcase_add_test(tc_misc, issametimeslot_knows_its_slots);
+	tcase_add_test(tc_misc, issametimeslot_follows_monthrotate);
 	tcase_add_test(tc_misc, getperiodseconds_knows_fixed_not_ongoing_periods);
 	tcase_add_test(tc_misc, getperiodseconds_knows_dynamic_not_ongoing_periods);
 	tcase_add_test(tc_misc, getperiodseconds_returns_zero_when_there_is_no_time_spent);
 	tcase_add_test(tc_misc, getperiodseconds_knows_spent_ongoing_time);
 	tcase_add_test(tc_misc, getperiodseconds_knows_spent_ongoing_time_when_created_mid_period);
+	tcase_add_test(tc_misc, getperiodseconds_follows_monthrotate);
 	tcase_add_test(tc_misc, getestimates_has_error_handling);
 	tcase_add_test(tc_misc, getestimates_has_a_crystal_ball);
 	tcase_add_test(tc_misc, getestimates_still_has_a_crystal_ball_when_created_mid_day_period);
 	tcase_add_test(tc_misc, getestimates_still_has_a_crystal_ball_when_created_mid_month_period);
 	tcase_add_test(tc_misc, getestimates_still_has_a_crystal_ball_when_created_mid_year_period);
+	tcase_add_test(tc_misc, getestimates_follows_monthrotate);
 	tcase_add_test(tc_misc, ishelprequest_knows_what_a_help_request_is);
 	tcase_add_test(tc_misc, ismonthrotatenoteneeded_follows_visibility_and_day);
 	tcase_add_test(tc_misc, getmonthrotatenote_uses_english_ordinals);
