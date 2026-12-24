@@ -523,9 +523,16 @@ int validatedatetime(const char *str)
 	return 0;
 }
 
+/* years follow MonthRotate only when MonthRotateAffectsYears is enabled */
+static int ismonthrotateused(const ListType listtype)
+{
+	return (listtype == LT_Month || (listtype == LT_Year && cfg.monthrotateyears));
+}
+
 int issametimeslot(const ListType listtype, const time_t entry, const time_t updated)
 {
 	struct tm e, u;
+	time_t slot = updated;
 
 	if (updated < entry) {
 		return 0;
@@ -535,7 +542,12 @@ int issametimeslot(const ListType listtype, const time_t entry, const time_t upd
 		return 1;
 	}
 
-	if (localtime_r(&entry, &e) == NULL || localtime_r(&updated, &u) == NULL) {
+	/* MonthRotate moves the first days of a month to the previous month */
+	if (ismonthrotateused(listtype)) {
+		slot -= (time_t)(cfg.monthrotate - 1) * 86400;
+	}
+
+	if (localtime_r(&entry, &e) == NULL || localtime_r(&slot, &u) == NULL) {
 		return 0;
 	}
 
@@ -577,6 +589,7 @@ int issametimeslot(const ListType listtype, const time_t entry, const time_t upd
 uint64_t getperiodseconds(const ListType listtype, const time_t entry, const time_t updated, const time_t created, const short isongoing)
 {
 	struct tm e, u;
+	time_t begin = entry;
 	uint64_t seconds = 0;
 
 	if (localtime_r(&entry, &e) == NULL || localtime_r(&updated, &u) == NULL) {
@@ -586,8 +599,9 @@ uint64_t getperiodseconds(const ListType listtype, const time_t entry, const tim
 	if (isongoing) {
 		if (listtype == LT_Day) {
 			seconds = (uint64_t)u.tm_sec + (uint64_t)u.tm_min * 60 + (uint64_t)u.tm_hour * 3600;
-		} else if (listtype == LT_Month) {
+		} else if (ismonthrotateused(listtype)) {
 			seconds = (uint64_t)mosecs(entry, updated);
+			begin = updated - (time_t)seconds;
 		} else if (listtype == LT_Year) {
 			seconds = (uint64_t)u.tm_yday * 86400 + (uint64_t)u.tm_sec + (uint64_t)u.tm_min * 60 + (uint64_t)u.tm_hour * 3600;
 		} else if (listtype == LT_Top) {
@@ -598,8 +612,8 @@ uint64_t getperiodseconds(const ListType listtype, const time_t entry, const tim
 			seconds = (uint64_t)u.tm_sec + (uint64_t)u.tm_min % 5 * 60;
 		}
 		/* offset for cases when database has been created after the beginning of the evaluated time period */
-		if (listtype != LT_Top && created > entry && (uint64_t)(created - entry) < seconds) {
-			seconds -= (uint64_t)(created - entry);
+		if (listtype != LT_Top && created > begin && (uint64_t)(created - begin) < seconds) {
+			seconds -= (uint64_t)(created - begin);
 		}
 	} else {
 		if (listtype == LT_Day || listtype == LT_Top) {
@@ -621,6 +635,7 @@ uint64_t getperiodseconds(const ListType listtype, const time_t entry, const tim
 void getestimates(uint64_t *rx, uint64_t *tx, const ListType listtype, const time_t updated, const time_t created, dbdatalist **dbdata)
 {
 	struct tm u;
+	time_t begin;
 	uint64_t div = 0, mult = 0, offset = 0;
 	dbdatalist *datalist_i = *dbdata;
 
@@ -643,10 +658,7 @@ void getestimates(uint64_t *rx, uint64_t *tx, const ListType listtype, const tim
 		return;
 	}
 
-	/* offset for cases when database has been created after the beginning of the evaluated time period */
-	if (created > datalist_i->timestamp) {
-		offset = (uint64_t)(created - datalist_i->timestamp);
-	}
+	begin = datalist_i->timestamp;
 
 	/* LT_5min and LT_Hour don't have the estimate line visible in outputs */
 	/* but are used by BarColumnShowsRate which requires "past" values for */
@@ -670,15 +682,20 @@ void getestimates(uint64_t *rx, uint64_t *tx, const ListType listtype, const tim
 	} else if (listtype == LT_Day) {
 		div = (uint64_t)u.tm_hour * 3600 + (uint64_t)u.tm_min * 60 + (uint64_t)u.tm_sec;
 		mult = 86400;
-	} else if (listtype == LT_Month) {
-		div = (uint64_t)mosecs(datalist_i->timestamp, updated);
-		mult = (uint64_t)dmonth(u.tm_mon) * 86400;
+	} else if (ismonthrotateused(listtype)) {
+		/* the last update can already be in the next calendar month or year */
+		/* so the length of the time period needs to come from the entry */
+		div = (uint64_t)mosecs(begin, updated);
+		mult = getperiodseconds(listtype, begin, updated, created, 0);
+		begin = updated - (time_t)div;
 	} else if (listtype == LT_Year) {
 		div = (uint64_t)u.tm_yday * 86400 + (uint64_t)u.tm_hour * 3600 + (uint64_t)u.tm_min * 60 + (uint64_t)u.tm_sec;
 		mult = (uint64_t)(365 + isleapyear(u.tm_year + 1900)) * 86400;
 	}
-	if (listtype == LT_Day || listtype == LT_Month || listtype == LT_Year) {
-		if (offset && div > offset && mult > offset) {
+	/* offset for cases when database has been created after the beginning of the evaluated time period */
+	if (created > begin && (listtype == LT_Day || listtype == LT_Month || listtype == LT_Year)) {
+		offset = (uint64_t)(created - begin);
+		if (div > offset && mult > offset) {
 			div -= offset;
 			mult -= offset;
 		}
