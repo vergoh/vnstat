@@ -846,6 +846,26 @@ START_TEST(issametimeslot_follows_monthrotate)
 }
 END_TEST
 
+START_TEST(issametimeslot_follows_monthrotate_when_dst_changes)
+{
+	time_t entry;
+
+	cfg.monthrotate = 15;
+
+	/* DST begins on 2026-03-08 and ends on 2026-11-01 at 02:00 */
+	setenv("TZ", "EST5EDT,M3.2.0,M11.1.0", 1);
+	tzset();
+
+	entry = (time_t)get_timestamp(2026, 2, 1, 0, 0);
+	ck_assert_int_eq(issametimeslot(LT_Month, entry, (time_t)get_timestamp(2026, 3, 14, 23, 59)), 1);
+	ck_assert_int_eq(issametimeslot(LT_Month, entry, (time_t)get_timestamp(2026, 3, 15, 0, 0)), 0);
+
+	entry = (time_t)get_timestamp(2026, 10, 1, 0, 0);
+	ck_assert_int_eq(issametimeslot(LT_Month, entry, (time_t)get_timestamp(2026, 11, 14, 23, 59)), 1);
+	ck_assert_int_eq(issametimeslot(LT_Month, entry, (time_t)get_timestamp(2026, 11, 15, 0, 0)), 0);
+}
+END_TEST
+
 START_TEST(getperiodseconds_knows_fixed_not_ongoing_periods)
 {
 	time_t entry, created, updated;
@@ -1356,6 +1376,7 @@ void add_misc_tests(Suite *s)
 	tcase_add_test(tc_misc, issametimeslot_knows_simple_slots);
 	tcase_add_test(tc_misc, issametimeslot_knows_its_slots);
 	tcase_add_test(tc_misc, issametimeslot_follows_monthrotate);
+	tcase_add_test(tc_misc, issametimeslot_follows_monthrotate_when_dst_changes);
 	tcase_add_test(tc_misc, getperiodseconds_knows_fixed_not_ongoing_periods);
 	tcase_add_test(tc_misc, getperiodseconds_knows_dynamic_not_ongoing_periods);
 	tcase_add_test(tc_misc, getperiodseconds_returns_zero_when_there_is_no_time_spent);

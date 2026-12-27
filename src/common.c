@@ -229,6 +229,8 @@ time_t mosecs(time_t month, time_t updated)
 
 	d.tm_mday = cfg.monthrotate;
 	d.tm_hour = d.tm_min = d.tm_sec = 0;
+	/* DST may have changed between the first day of the month and the rotate day */
+	d.tm_isdst = -1;
 
 	if ((updated - month) > 0) {
 		motime = mktime(&d);

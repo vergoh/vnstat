@@ -939,14 +939,14 @@ char *db_get_date_generator(const int range, const short direct, const char *now
 			if (direct || cfg.monthrotate == 1) {
 				snprintf(dgen, 512, "strftime('%%Y-%%m-01', %s%s)", nowdate, cfg.dbtzmodifier);
 			} else {
-				snprintf(dgen, 512, "strftime('%%Y-%%m-01', datetime(%s, '-%d days')%s)", nowdate, cfg.monthrotate - 1, cfg.dbtzmodifier);
+				snprintf(dgen, 512, "strftime('%%Y-%%m-01', %s%s, '-%d days')", nowdate, cfg.dbtzmodifier, cfg.monthrotate - 1);
 			}
 			break;
 		case 4: /* year */
 			if (direct || cfg.monthrotate == 1 || cfg.monthrotateyears == 0) {
 				snprintf(dgen, 512, "strftime('%%Y-01-01', %s%s)", nowdate, cfg.dbtzmodifier);
 			} else {
-				snprintf(dgen, 512, "strftime('%%Y-01-01', datetime(%s, '-%d days')%s)", nowdate, cfg.monthrotate - 1, cfg.dbtzmodifier);
+				snprintf(dgen, 512, "strftime('%%Y-01-01', %s%s, '-%d days')", nowdate, cfg.dbtzmodifier, cfg.monthrotate - 1);
 			}
 			break;
 		default:

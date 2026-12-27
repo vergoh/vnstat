@@ -532,7 +532,6 @@ static int ismonthrotateused(const ListType listtype)
 int issametimeslot(const ListType listtype, const time_t entry, const time_t updated)
 {
 	struct tm e, u;
-	time_t slot = updated;
 
 	if (updated < entry) {
 		return 0;
@@ -542,13 +541,18 @@ int issametimeslot(const ListType listtype, const time_t entry, const time_t upd
 		return 1;
 	}
 
-	/* MonthRotate moves the first days of a month to the previous month */
-	if (ismonthrotateused(listtype)) {
-		slot -= (time_t)(cfg.monthrotate - 1) * 86400;
+	if (localtime_r(&entry, &e) == NULL || localtime_r(&updated, &u) == NULL) {
+		return 0;
 	}
 
-	if (localtime_r(&entry, &e) == NULL || localtime_r(&slot, &u) == NULL) {
-		return 0;
+	/* MonthRotate moves the first days of a month to the previous month */
+	if (ismonthrotateused(listtype) && u.tm_mday < cfg.monthrotate) {
+		if (u.tm_mon == 0) {
+			u.tm_mon = 11;
+			u.tm_year--;
+		} else {
+			u.tm_mon--;
+		}
 	}
 
 	switch (listtype) {
