@@ -2291,6 +2291,48 @@ START_TEST(db_addtraffic_with_monthrotate)
 }
 END_TEST
 
+START_TEST(db_addtraffic_with_monthrotate_when_dst_changes)
+{
+	int ret, i;
+	char timestamp[64];
+	const char *expected[] = {"2026-02-01", "2026-03-01", "2026-10-01", "2026-11-01"};
+	dbdatalist *datalist = NULL, *datalist_i = NULL;
+	dbdatalistinfo datainfo;
+
+	cfg.monthrotate = 15;
+
+	/* DST begins on 2026-03-08 and ends on 2026-11-01 at 02:00 */
+	setenv("TZ", "EST5EDT,M3.2.0,M11.1.0", 1);
+	tzset();
+
+	ret = db_open_rw(1);
+	ck_assert_int_eq(ret, 1);
+	ret = db_addinterface("ethtest");
+	ck_assert_int_eq(ret, 1);
+
+	ck_assert_int_eq(db_addtraffic_dated("ethtest", 1, 2, get_timestamp(2026, 3, 14, 23, 30)), 1);
+	ck_assert_int_eq(db_addtraffic_dated("ethtest", 1, 2, get_timestamp(2026, 3, 15, 0, 30)), 1);
+	ck_assert_int_eq(db_addtraffic_dated("ethtest", 1, 2, get_timestamp(2026, 11, 14, 23, 30)), 1);
+	ck_assert_int_eq(db_addtraffic_dated("ethtest", 1, 2, get_timestamp(2026, 11, 15, 0, 30)), 1);
+
+	ret = db_getdata_range(&datalist, &datainfo, "ethtest", "month", 0, "", "");
+	ck_assert_int_eq(ret, 1);
+	ck_assert_int_eq(datainfo.count, 4);
+	datalist_i = datalist;
+	for (i = 0; i < 4; i++) {
+		strftime(timestamp, 64, "%Y-%m-%d", localtime(&datalist_i->timestamp));
+		ck_assert_str_eq(timestamp, expected[i]);
+		ck_assert_int_eq(datalist_i->rx, 1);
+		ck_assert_int_eq(datalist_i->tx, 2);
+		datalist_i = datalist_i->next;
+	}
+	dbdatalistfree(&datalist);
+
+	ret = db_close();
+	ck_assert_int_eq(ret, 1);
+}
+END_TEST
+
 START_TEST(db_addtraffic_without_monthrotate_utc)
 {
 	int ret, i;
@@ -2420,7 +2462,7 @@ START_TEST(db_get_date_generator_can_generate_dates_with_monthrotate)
 	ck_assert_ptr_ne(strstr(db_get_date_generator(1, 0, "foo"), "strftime('%Y-%m-%d %H:00:00', foo, 'localtime')"), NULL);
 	ck_assert_ptr_ne(strstr(db_get_date_generator(2, 0, "foo"), "date(foo, 'localtime')"), NULL);
 	ck_assert_ptr_ne(strstr(db_get_date_generator(5, 0, "foo"), "date(foo, 'localtime')"), NULL);
-	ck_assert_ptr_ne(strstr(db_get_date_generator(3, 0, "foo"), "strftime('%Y-%m-01', datetime(foo, '-9 days'), 'localtime')"), NULL);
+	ck_assert_ptr_ne(strstr(db_get_date_generator(3, 0, "foo"), "strftime('%Y-%m-01', foo, 'localtime', '-9 days')"), NULL);
 	ck_assert_ptr_ne(strstr(db_get_date_generator(4, 0, "foo"), "strftime('%Y-01-01', foo, 'localtime')"), NULL);
 
 	ck_assert_ptr_ne(strstr(db_get_date_generator(0, 1, "foo"), "minutes"), NULL);
@@ -2437,8 +2479,8 @@ START_TEST(db_get_date_generator_can_generate_dates_with_monthrotate)
 	ck_assert_ptr_ne(strstr(db_get_date_generator(1, 0, "foo"), "strftime('%Y-%m-%d %H:00:00', foo, 'localtime')"), NULL);
 	ck_assert_ptr_ne(strstr(db_get_date_generator(2, 0, "foo"), "date(foo, 'localtime')"), NULL);
 	ck_assert_ptr_ne(strstr(db_get_date_generator(5, 0, "foo"), "date(foo, 'localtime')"), NULL);
-	ck_assert_ptr_ne(strstr(db_get_date_generator(3, 0, "foo"), "strftime('%Y-%m-01', datetime(foo, '-7 days'), 'localtime')"), NULL);
-	ck_assert_ptr_ne(strstr(db_get_date_generator(4, 0, "foo"), "strftime('%Y-01-01', datetime(foo, '-7 days'), 'localtime')"), NULL);
+	ck_assert_ptr_ne(strstr(db_get_date_generator(3, 0, "foo"), "strftime('%Y-%m-01', foo, 'localtime', '-7 days')"), NULL);
+	ck_assert_ptr_ne(strstr(db_get_date_generator(4, 0, "foo"), "strftime('%Y-01-01', foo, 'localtime', '-7 days')"), NULL);
 
 	ck_assert_ptr_ne(strstr(db_get_date_generator(0, 1, "foo"), "minutes"), NULL);
 	ck_assert_ptr_ne(strstr(db_get_date_generator(1, 1, "foo"), "strftime('%Y-%m-%d %H:00:00', foo, 'localtime')"), NULL);
@@ -2482,7 +2524,7 @@ START_TEST(db_get_date_generator_can_generate_dates_with_monthrotate_utc)
 	ck_assert_ptr_ne(strstr(db_get_date_generator(1, 0, "foo"), "strftime('%Y-%m-%d %H:00:00', foo)"), NULL);
 	ck_assert_ptr_ne(strstr(db_get_date_generator(2, 0, "foo"), "date(foo)"), NULL);
 	ck_assert_ptr_ne(strstr(db_get_date_generator(5, 0, "foo"), "date(foo)"), NULL);
-	ck_assert_ptr_ne(strstr(db_get_date_generator(3, 0, "foo"), "strftime('%Y-%m-01', datetime(foo, '-9 days'))"), NULL);
+	ck_assert_ptr_ne(strstr(db_get_date_generator(3, 0, "foo"), "strftime('%Y-%m-01', foo, '-9 days')"), NULL);
 	ck_assert_ptr_ne(strstr(db_get_date_generator(4, 0, "foo"), "strftime('%Y-01-01', foo)"), NULL);
 
 	ck_assert_ptr_ne(strstr(db_get_date_generator(0, 1, "foo"), "minutes"), NULL);
@@ -2499,8 +2541,8 @@ START_TEST(db_get_date_generator_can_generate_dates_with_monthrotate_utc)
 	ck_assert_ptr_ne(strstr(db_get_date_generator(1, 0, "foo"), "strftime('%Y-%m-%d %H:00:00', foo)"), NULL);
 	ck_assert_ptr_ne(strstr(db_get_date_generator(2, 0, "foo"), "date(foo)"), NULL);
 	ck_assert_ptr_ne(strstr(db_get_date_generator(5, 0, "foo"), "date(foo)"), NULL);
-	ck_assert_ptr_ne(strstr(db_get_date_generator(3, 0, "foo"), "strftime('%Y-%m-01', datetime(foo, '-7 days'))"), NULL);
-	ck_assert_ptr_ne(strstr(db_get_date_generator(4, 0, "foo"), "strftime('%Y-01-01', datetime(foo, '-7 days'))"), NULL);
+	ck_assert_ptr_ne(strstr(db_get_date_generator(3, 0, "foo"), "strftime('%Y-%m-01', foo, '-7 days')"), NULL);
+	ck_assert_ptr_ne(strstr(db_get_date_generator(4, 0, "foo"), "strftime('%Y-01-01', foo, '-7 days')"), NULL);
 
 	ck_assert_ptr_ne(strstr(db_get_date_generator(0, 1, "foo"), "minutes"), NULL);
 	ck_assert_ptr_ne(strstr(db_get_date_generator(1, 1, "foo"), "strftime('%Y-%m-%d %H:00:00', foo)"), NULL);
@@ -5021,6 +5063,7 @@ void add_dbsql_tests(Suite *s)
 	tcase_add_test(tc_dbsql, db_getdata_range_with_long_merged_interfaces);
 	tcase_add_test(tc_dbsql, db_addtraffic_without_monthrotate);
 	tcase_add_test(tc_dbsql, db_addtraffic_with_monthrotate);
+	tcase_add_test(tc_dbsql, db_addtraffic_with_monthrotate_when_dst_changes);
 	tcase_add_test(tc_dbsql, db_addtraffic_without_monthrotate_utc);
 	tcase_add_test(tc_dbsql, db_addtraffic_with_monthrotate_utc);
 	tcase_add_test(tc_dbsql, db_get_date_generator_can_generate_dates);

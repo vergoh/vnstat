@@ -144,6 +144,19 @@ START_TEST(mosecs_does_not_change_struct_tm_pointer_content)
 }
 END_TEST
 
+START_TEST(mosecs_handles_dst_change_before_monthrotate)
+{
+	cfg.monthrotate = 15;
+
+	/* DST begins on 2026-03-08 and ends on 2026-11-01 at 02:00 */
+	setenv("TZ", "EST5EDT,M3.2.0,M11.1.0", 1);
+	tzset();
+
+	ck_assert_int_eq(mosecs((time_t)get_timestamp(2026, 3, 1, 0, 0), (time_t)get_timestamp(2026, 3, 15, 0, 30)), 1800);
+	ck_assert_int_eq(mosecs((time_t)get_timestamp(2026, 11, 1, 0, 0), (time_t)get_timestamp(2026, 11, 15, 0, 30)), 1800);
+}
+END_TEST
+
 START_TEST(countercalc_no_change_32bit)
 {
 	uint64_t a, b;
@@ -420,6 +433,7 @@ void add_common_tests(Suite *s)
 	tcase_add_test(tc_common, mosecs_return_values);
 	tcase_add_test(tc_common, mosecs_does_not_change_tz);
 	tcase_add_test(tc_common, mosecs_does_not_change_struct_tm_pointer_content);
+	tcase_add_test(tc_common, mosecs_handles_dst_change_before_monthrotate);
 	tcase_add_test(tc_common, countercalc_no_change_32bit);
 	tcase_add_test(tc_common, countercalc_no_change_64bit);
 	tcase_add_test(tc_common, countercalc_small_change_32bit);
