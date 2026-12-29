@@ -13,6 +13,10 @@
      when automatically removing a disabled interface that had never seen data
    - Dark mode toggle in image output example cgi (examples/vnstat.cgi) could
      overlap with images and remained visible while the page was scrolled
+   - Estimates and average rates weren't calculated correctly when MonthRotate
+     was greater than 1 and for years when MonthRotateAffectsYears was enabled,
+     the ongoing month could also change at the wrong time for an hour around
+     a DST change (pull request by Claniel)
  - New
    - Add support for suffix wildcards to the interface merge syntax
    - Support aliases with optional wildcards in interface merge syntax when
