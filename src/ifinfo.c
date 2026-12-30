@@ -123,10 +123,75 @@ int getiflist(iflist **ifl, const int getspeed, const int validate)
 	return result;
 }
 
+/* /proc/net/dev names are followed by the last ':' on the line; aliases such as
+ * eth0:0 therefore keep their colon instead of being split at the first one. */
+static int parseprocifname(const char *procline, char *iface)
+{
+	const char *colon, *start, *end;
+	size_t len;
+
+	colon = strrchr(procline, ':');
+	if (colon == NULL) {
+		return 0;
+	}
+
+	start = procline;
+	while (*start != '\0' && isspace((unsigned char)*start)) {
+		start++;
+	}
+	if (start >= colon) {
+		return 0;
+	}
+
+	end = colon;
+	while (end > start && isspace((unsigned char)end[-1])) {
+		end--;
+	}
+
+	len = (size_t)(end - start);
+	if (len == 0 || len >= MAXIFLEN) {
+		return 0;
+	}
+
+	memcpy(iface, start, len);
+	iface[len] = '\0';
+	return 1;
+}
+
+static int parseproccounters(const char *procline, uint64_t *rx, uint64_t *tx, uint64_t *rxp, uint64_t *txp)
+{
+	const char *colon;
+	char rxbuf[64], rxpbuf[64], txbuf[64], txpbuf[64];
+
+	colon = strrchr(procline, ':');
+	if (colon == NULL) {
+		return 0;
+	}
+
+	rxbuf[0] = '\0';
+	rxpbuf[0] = '\0';
+	txbuf[0] = '\0';
+	txpbuf[0] = '\0';
+
+	if (sscanf(colon + 1, "%63s %63s %*s %*s %*s %*s %*s %*s %63s %63s", rxbuf, rxpbuf, txbuf, txpbuf) != 4) {
+		return 0;
+	}
+
+	*rx = strtoull(rxbuf, (char **)NULL, 0);
+	*tx = strtoull(txbuf, (char **)NULL, 0);
+	if (rxp != NULL) {
+		*rxp = strtoull(rxpbuf, (char **)NULL, 0);
+	}
+	if (txp != NULL) {
+		*txp = strtoull(txpbuf, (char **)NULL, 0);
+	}
+
+	return 1;
+}
+
 #if defined(__linux__) || defined(CHECK_VNSTAT)
 int getiflist_linux(iflist **ifl, const int getspeed, const int validate)
 {
-	char temp[64];
 	char interface[MAXIFLEN];
 	FILE *fp;
 	DIR *dp;
@@ -138,18 +203,17 @@ int getiflist_linux(iflist **ifl, const int getspeed, const int validate)
 
 		/* make list of interfaces */
 		while (fgets(procline, 512, fp) != NULL) {
-			sscanf(procline, "%63s", temp);
-			if (strlen(temp) > 0 && (isdigit(temp[(strlen(temp) - 1)]) || temp[(strlen(temp) - 1)] == ':')) {
-				sscanf(temp, "%31[^':']s", interface);
-				if (validate && !isifvalid(interface)) {
-					continue;
-				}
-				bwlimit = 0;
-				if (getspeed && ibwget(interface, &bwlimit)) {
-					iflistadd(ifl, interface, 0, bwlimit);
-				} else {
-					iflistadd(ifl, interface, 0, 0);
-				}
+			if (!parseprocifname(procline, interface)) {
+				continue;
+			}
+			if (validate && !isifvalid(interface)) {
+				continue;
+			}
+			bwlimit = 0;
+			if (getspeed && ibwget(interface, &bwlimit)) {
+				iflistadd(ifl, interface, 0, bwlimit);
+			} else {
+				iflistadd(ifl, interface, 0, 0);
 			}
 		}
 
@@ -218,8 +282,8 @@ int getiflist_bsd(iflist **ifl, const int getspeed, const int validate)
 int readproc(const char *iface)
 {
 	FILE *fp;
-	char temp[4][64], procline[512], ifaceid[MAXIFLEN + 1];
-	const char *proclineptr;
+	char procline[512], parsediface[MAXIFLEN];
+	uint64_t rx, tx, rxp, txp;
 	int check;
 
 	if ((fp = fopen(PROCNETDEV, "r")) == NULL) {
@@ -228,18 +292,18 @@ int readproc(const char *iface)
 		return 0;
 	}
 
-	strncpy_nt(ifaceid, iface, MAXIFLEN);
-	strcat(ifaceid, ":");
-
 	check = 0;
 	while (fgets(procline, 512, fp) != NULL) {
-		sscanf(procline, "%63s", temp[0]);
-		if (strncmp(ifaceid, temp[0], strlen(ifaceid)) == 0) {
-			/* if (debug)
-				printf("\n%s\n", procline); */
-			check = 1;
-			break;
+		if (!parseprocifname(procline, parsediface) || strcmp(parsediface, iface) != 0) {
+			continue;
 		}
+		if (!parseproccounters(procline, &rx, &tx, &rxp, &txp)) {
+			continue;
+		}
+		/* if (debug)
+			printf("\n%s\n", procline); */
+		check = 1;
+		break;
 	}
 	fclose(fp);
 
@@ -247,25 +311,19 @@ int readproc(const char *iface)
 		if (debug)
 			printf("Requested interface \"%s\" not found.\n", iface);
 		return 0;
-	} else {
-
-		strncpy_nt(ifinfo.name, iface, MAXIFLEN);
-
-		/* get rx and tx from procline */
-		proclineptr = strchr(procline, ':');
-		sscanf(proclineptr + 1, "%63s %63s %*s %*s %*s %*s %*s %*s %63s %63s", temp[0], temp[1], temp[2], temp[3]);
-
-		ifinfo.rx = strtoull(temp[0], (char **)NULL, 0);
-		ifinfo.tx = strtoull(temp[2], (char **)NULL, 0);
-
-		/* daemon doesn't need packet data */
-		if (!noexit) {
-			ifinfo.rxp = strtoull(temp[1], (char **)NULL, 0);
-			ifinfo.txp = strtoull(temp[3], (char **)NULL, 0);
-		}
-
-		ifinfo.filled = 1;
 	}
+
+	strncpy_nt(ifinfo.name, iface, MAXIFLEN);
+	ifinfo.rx = rx;
+	ifinfo.tx = tx;
+
+	/* daemon doesn't need packet data */
+	if (!noexit) {
+		ifinfo.rxp = rxp;
+		ifinfo.txp = txp;
+	}
+
+	ifinfo.filled = 1;
 
 	return 1;
 }
@@ -501,7 +559,7 @@ int istun(const char *iface)
 {
 #if defined(__linux__)
 	if (strlen(iface) > 3 && strncmp(iface, "tun", 3) == 0) {
-		if (isdigit(iface[3])) {
+		if (isdigit((unsigned char)iface[3])) {
 			return 1;
 		}
 	}
