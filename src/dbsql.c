@@ -1461,10 +1461,12 @@ int db_getdata_range(dbdatalist **dbdata, dbdatalistinfo *listinfo, const char *
 		}
 	} else if (strcmp(table, "percentile") == 0) {
 		/* 'percentile' is a meta table collected from 'fiveminute' grouped as hours requiring as different query */
+		/* group by the stored local/UTC hour so half-hour offsets stay in one bucket,
+		 * and return timestamps at the start of that hour for graph alignment */
 		if (strlen(dbegin) && strlen(limit)) {
-			sqlite3_snprintf(SQLBUFLEN, sql, "select * from (select id, strftime('%%s', date%s) as unixdate, sum(rx), sum(tx), date from fiveminute where interface in (%s)%s%s group by strftime('%%Y-%%m-%%d %%H', date%s) order by date asc %s) order by date desc", db_get_unixtime_modifier(), ifaceidin, dbegin, dend, db_get_unixtime_modifier(), limit);
+			sqlite3_snprintf(SQLBUFLEN, sql, "select * from (select id, strftime('%%s', strftime('%%Y-%%m-%%d %%H:00:00', date)%s) as unixdate, sum(rx), sum(tx), date from fiveminute where interface in (%s)%s%s group by strftime('%%Y-%%m-%%d %%H', date) order by date asc %s) order by date desc", db_get_unixtime_modifier(), ifaceidin, dbegin, dend, limit);
 		} else {
-			sqlite3_snprintf(SQLBUFLEN, sql, "select id, strftime('%%s', date%s) as unixdate, sum(rx), sum(tx) from fiveminute where interface in (%s)%s%s group by strftime('%%Y-%%m-%%d %%H', date%s) order by date desc %s", db_get_unixtime_modifier(), ifaceidin, dbegin, dend, db_get_unixtime_modifier(), limit);
+			sqlite3_snprintf(SQLBUFLEN, sql, "select id, strftime('%%s', strftime('%%Y-%%m-%%d %%H:00:00', date)%s) as unixdate, sum(rx), sum(tx) from fiveminute where interface in (%s)%s%s group by strftime('%%Y-%%m-%%d %%H', date) order by date desc %s", db_get_unixtime_modifier(), ifaceidin, dbegin, dend, limit);
 		}
 	} else {
 		if (strlen(dbegin) && strlen(limit)) {

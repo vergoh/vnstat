@@ -304,6 +304,53 @@ START_TEST(getpercentiledata_can_check_limit)
 }
 END_TEST
 
+START_TEST(getpercentiledata_follows_monthrotate_window)
+{
+	int ret;
+	uint64_t prior, begin, next;
+	percentiledata pdata;
+
+	cfg.monthrotate = 15;
+	cfg.fiveminutehours = -1;
+
+	prior = get_timestamp(2026, 1, 10, 12, 0);
+	begin = get_timestamp(2026, 1, 15, 0, 0);
+	next = get_timestamp(2026, 1, 15, 0, 5);
+
+	ret = db_open_rw(1);
+	ck_assert_int_eq(ret, 1);
+	ret = db_addinterface("interface");
+	ck_assert_int_eq(ret, 1);
+
+	/* 10 Jan belongs to the previous billing month when MonthRotate is 15 */
+	ret = db_addtraffic_dated("interface", 1000, 2000, prior);
+	ck_assert_int_eq(ret, 1);
+	ret = db_addtraffic_dated("interface", 10, 20, begin);
+	ck_assert_int_eq(ret, 1);
+	ret = db_addtraffic_dated("interface", 11, 22, next);
+	ck_assert_int_eq(ret, 1);
+	ret = db_setupdated("interface", (time_t)next);
+	ck_assert_int_eq(ret, 1);
+
+	suppress_output();
+
+	ret = getpercentiledata(&pdata, "interface", 0);
+	ck_assert_int_eq(ret, 1);
+	ck_assert_int_eq(pdata.monthbegin, (time_t)begin);
+	ck_assert_int_eq(pdata.databegin, (time_t)begin);
+	ck_assert_int_eq(pdata.dataend, (time_t)next);
+	ck_assert_int_eq(pdata.count, 2);
+	ck_assert_int_eq(pdata.countexpectation, 2);
+	ck_assert_int_eq(pdata.maxrx, 11);
+	ck_assert_int_eq(pdata.maxtx, 22);
+	ck_assert_int_eq(pdata.sumrx, 21);
+	ck_assert_int_eq(pdata.sumtx, 42);
+
+	ret = db_close();
+	ck_assert_int_eq(ret, 1);
+}
+END_TEST
+
 void add_percentile_tests(Suite *s)
 {
 	TCase *tc_percentile = tcase_create("Percentile");
@@ -317,5 +364,6 @@ void add_percentile_tests(Suite *s)
 	tcase_add_test(tc_percentile, getpercentiledata_can_provide_data_with_many_entries);
 	tcase_add_test(tc_percentile, getpercentiledata_can_provide_data_with_many_entries_and_order_does_not_matter);
 	tcase_add_test(tc_percentile, getpercentiledata_can_check_limit);
+	tcase_add_test(tc_percentile, getpercentiledata_follows_monthrotate_window);
 	suite_add_tcase(s, tc_percentile);
 }

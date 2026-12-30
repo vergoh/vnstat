@@ -1,3 +1,4 @@
+#define _GNU_SOURCE
 #include "common.h"
 #include "vnstat_tests.h"
 #include "image_tests.h"
@@ -12,6 +13,7 @@
 #include <stdlib.h>
 #include <unistd.h>
 #include <sys/wait.h>
+#include <fenv.h>
 
 static const int image_output_qmodes[] = {
 	1, 2, 3, 4, 5, 51, 52, 7, 8, 9, 10, 130, 131, 132
@@ -2041,6 +2043,119 @@ START_TEST(imagecentery_builtin)
 }
 END_TEST
 
+static int percentile_plot_has_color(const IMAGECONTENT *ic, const int color)
+{
+	int x, y;
+
+	for (x = 0; x < gdImageSX(ic->im); x++) {
+		for (y = 0; y < gdImageSY(ic->im); y++) {
+			if (gdImageGetPixel(ic->im, x, y) == color) {
+				return 1;
+			}
+		}
+	}
+
+	return 0;
+}
+
+START_TEST(drawpercentile_handles_zero_traffic_without_dividing_by_zero)
+{
+	IMAGECONTENT ic;
+	int ret;
+	uint64_t percentile = 0;
+	uint64_t entry;
+
+	cfg.fontfile[0] = '\0';
+	cfg.fiveminutehours = PERCENTILEENTRYCOUNT;
+	initimagecontent(&ic);
+
+	entry = get_timestamp(2026, 1, 1, 0, 0);
+
+	ret = db_open_rw(1);
+	ck_assert_int_eq(ret, 1);
+	ret = db_addinterface("something");
+	ck_assert_int_eq(ret, 1);
+	ret = db_addtraffic_dated("something", 0, 0, entry);
+	ck_assert_int_eq(ret, 1);
+	ret = db_setupdated("something", (time_t)entry);
+	ck_assert_int_eq(ret, 1);
+	ret = db_getinterfaceinfo("something", &ic.interface);
+	ck_assert_int_eq(ret, 1);
+
+	imageinit(&ic, 900, 320);
+	layoutinit(&ic, " / 95th percentile", 900, 320);
+
+	suppress_output();
+	feclearexcept(FE_ALL_EXCEPT);
+	feenableexcept(FE_DIVBYZERO | FE_INVALID);
+
+	ret = drawpercentile(&ic, 2, graph_xpos_margin(&ic), 290, 232, &percentile);
+	ck_assert_int_eq(ret, 1);
+	ck_assert_int_eq(fetestexcept(FE_DIVBYZERO | FE_INVALID), 0);
+
+	fedisableexcept(FE_DIVBYZERO | FE_INVALID);
+	gdImageDestroy(ic.im);
+	imagefontcleanup();
+	ret = db_close();
+	ck_assert_int_eq(ret, 1);
+}
+END_TEST
+
+START_TEST(drawpercentile_plots_unaligned_hour_in_first_slot)
+{
+	IMAGECONTENT ic;
+	int ret, x, y, first_rx_x = -1, second_slot_has_rx = 0;
+	int plot_x, plot_y, barwidth = 1;
+	uint64_t entry;
+
+	cfg.fontfile[0] = '\0';
+	cfg.fiveminutehours = PERCENTILEENTRYCOUNT;
+	initimagecontent(&ic);
+
+	entry = get_timestamp(2026, 1, 1, 0, 5);
+
+	ret = db_open_rw(1);
+	ck_assert_int_eq(ret, 1);
+	ret = db_addinterface("something");
+	ck_assert_int_eq(ret, 1);
+	ret = db_addtraffic_dated("something", 360000, 0, entry);
+	ck_assert_int_eq(ret, 1);
+	ret = db_setupdated("something", (time_t)entry);
+	ck_assert_int_eq(ret, 1);
+	ret = db_getinterfaceinfo("something", &ic.interface);
+	ck_assert_int_eq(ret, 1);
+
+	suppress_output();
+	draw95thpercentilegraph(&ic, 0);
+	ck_assert_ptr_ne(ic.im, NULL);
+
+	plot_x = graph_xpos_margin(&ic) + graph_axis_left(&ic) + imageuipx(&ic, GRAPH_AXIS_CROSS) + 1;
+	plot_y = gdImageSY(ic.im) - 30 - imageextrapx(&ic, 8) - 2;
+
+	for (x = plot_x; x < plot_x + 8; x++) {
+		for (y = plot_y; y > plot_y - 200; y--) {
+			if (gdImageGetPixel(ic.im, x, y) == ic.crx) {
+				if (first_rx_x < 0) {
+					first_rx_x = x;
+				}
+				if (x >= plot_x + barwidth) {
+					second_slot_has_rx = 1;
+				}
+			}
+		}
+	}
+
+	ck_assert_int_eq(percentile_plot_has_color(&ic, ic.crx), 1);
+	ck_assert_int_eq(first_rx_x, plot_x);
+	ck_assert_int_eq(second_slot_has_rx, 0);
+
+	gdImageDestroy(ic.im);
+	imagefontcleanup();
+	ret = db_close();
+	ck_assert_int_eq(ret, 1);
+}
+END_TEST
+
 void add_image_tests(Suite *s)
 {
 	TCase *tc_image = tcase_create("Image");
@@ -2104,5 +2219,7 @@ void add_image_tests(Suite *s)
 	tcase_add_test(tc_image, fiveg_barwidth_builtin);
 	tcase_add_test(tc_image, percentilelegend_helpers);
 	tcase_add_test(tc_image, imagecentery_builtin);
+	tcase_add_test(tc_image, drawpercentile_handles_zero_traffic_without_dividing_by_zero);
+	tcase_add_test(tc_image, drawpercentile_plots_unaligned_hour_in_first_slot);
 	suite_add_tcase(s, tc_image);
 }

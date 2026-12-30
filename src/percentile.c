@@ -36,6 +36,28 @@ int getpercentiledata(percentiledata *pdata, const char *iface, const uint64_t u
 		dbdatalistfree(&datalist);
 		return 0;
 	}
+	/* month.date is stored as YYYY-MM-01 even when MonthRotate > 1 */
+	if (cfg.monthrotate > 1) {
+		tm.tm_mday = cfg.monthrotate;
+		tm.tm_hour = 0;
+		tm.tm_min = 0;
+		tm.tm_sec = 0;
+		tm.tm_isdst = -1;
+		pdata->monthbegin = mktm(&tm);
+		if (pdata->monthbegin < 0) {
+			snprintf(errorstring, 1024, "Failed to convert month timestamp for 95th percentile.");
+			printe(PT_Error);
+			dbdatalistfree(&datalist);
+			return 0;
+		}
+		d = gettm(&pdata->monthbegin, &tm);
+		if (d == NULL) {
+			snprintf(errorstring, 1024, "Failed to convert month timestamp for 95th percentile.");
+			printe(PT_Error);
+			dbdatalistfree(&datalist);
+			return 0;
+		}
+	}
 	strftime(datebuff, DATEBUFFLEN, "%Y-%m-%d", d);
 
 	dbdatalistfree(&datalist);
@@ -56,7 +78,11 @@ int getpercentiledata(percentiledata *pdata, const char *iface, const uint64_t u
 	pdata->databegin = datainfo.mintime;
 	pdata->dataend = datainfo.maxtime;
 	pdata->count = datainfo.count;
-	pdata->countexpectation = (uint32_t)((pdata->dataend - pdata->monthbegin) / 300 + 1);
+	if (pdata->dataend < pdata->monthbegin) {
+		pdata->countexpectation = 1;
+	} else {
+		pdata->countexpectation = (uint32_t)((pdata->dataend - pdata->monthbegin) / 300 + 1);
+	}
 	pdata->minrx = datainfo.minrx;
 	pdata->mintx = datainfo.mintx;
 	pdata->min = datainfo.min;

@@ -47,6 +47,10 @@
    - Daily, monthly and yearly lists and --alert could show inflated estimates
      and trigger estimate alerts for already completed time periods when the
      latest stored entry was from an earlier timeslot
+   - 95th percentile output used the calendar month start even when MonthRotate
+     was greater than 1, split hourly graph buckets in half-hour timezones,
+     shifted the percentile graph when an hour did not start at :00 and could
+     fail to draw the graph when the selected traffic peak was zero
  - New
    - Add support for suffix wildcards to the interface merge syntax
    - Support aliases with optional wildcards in interface merge syntax when

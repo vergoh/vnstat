@@ -2115,6 +2115,92 @@ START_TEST(db_getdata_range_can_get_hours_with_range_on_same_hour)
 }
 END_TEST
 
+START_TEST(db_getdata_range_percentile_groups_half_hour_timezone_hours)
+{
+	int ret;
+	uint64_t hourstart;
+	dbdatalist *datalist = NULL;
+	dbdatalistinfo datainfo;
+
+	setenv("TZ", "Asia/Kolkata", 1);
+	tzset();
+
+	hourstart = get_timestamp(2026, 1, 15, 10, 0);
+
+	ret = db_open_rw(1);
+	ck_assert_int_eq(ret, 1);
+	ret = db_addinterface("ethtest");
+	ck_assert_int_eq(ret, 1);
+
+	ck_assert_int_eq(db_addtraffic_dated("ethtest", 1, 10, get_timestamp(2026, 1, 15, 10, 0)), 1);
+	ck_assert_int_eq(db_addtraffic_dated("ethtest", 2, 20, get_timestamp(2026, 1, 15, 10, 5)), 1);
+	ck_assert_int_eq(db_addtraffic_dated("ethtest", 4, 40, get_timestamp(2026, 1, 15, 10, 30)), 1);
+	ck_assert_int_eq(db_addtraffic_dated("ethtest", 8, 80, get_timestamp(2026, 1, 15, 10, 55)), 1);
+
+	ret = db_getdata_range(&datalist, &datainfo, "ethtest", "percentile", 0, "", "");
+	ck_assert_int_eq(ret, 1);
+	ck_assert_int_eq(datainfo.count, 1);
+	ck_assert_ptr_ne(datalist, NULL);
+	ck_assert_int_eq(datalist->timestamp, (time_t)hourstart);
+	ck_assert_int_eq(datalist->rx, 15);
+	ck_assert_int_eq(datalist->tx, 150);
+	dbdatalistfree(&datalist);
+
+	ret = db_getdata_range(&datalist, &datainfo, "ethtest", "percentile", 744, "2026-01-15", "");
+	ck_assert_int_eq(ret, 1);
+	ck_assert_int_eq(datainfo.count, 1);
+	ck_assert_ptr_ne(datalist, NULL);
+	ck_assert_int_eq(datalist->timestamp, (time_t)hourstart);
+	ck_assert_int_eq(datalist->rx, 15);
+	ck_assert_int_eq(datalist->tx, 150);
+	dbdatalistfree(&datalist);
+
+	ret = db_close();
+	ck_assert_int_eq(ret, 1);
+}
+END_TEST
+
+START_TEST(db_getdata_range_percentile_aligns_group_timestamps_to_hour)
+{
+	int ret;
+	uint64_t hourstart;
+	dbdatalist *datalist = NULL;
+	dbdatalistinfo datainfo;
+
+	hourstart = get_timestamp(2026, 1, 15, 0, 0);
+
+	ret = db_open_rw(1);
+	ck_assert_int_eq(ret, 1);
+	ret = db_addinterface("ethtest");
+	ck_assert_int_eq(ret, 1);
+
+	/* first stored slot of the hour is :05, as when an interface is added mid-hour */
+	ck_assert_int_eq(db_addtraffic_dated("ethtest", 7, 9, get_timestamp(2026, 1, 15, 0, 5)), 1);
+	ck_assert_int_eq(db_addtraffic_dated("ethtest", 3, 1, get_timestamp(2026, 1, 15, 0, 10)), 1);
+
+	ret = db_getdata_range(&datalist, &datainfo, "ethtest", "percentile", 0, "", "");
+	ck_assert_int_eq(ret, 1);
+	ck_assert_int_eq(datainfo.count, 1);
+	ck_assert_ptr_ne(datalist, NULL);
+	ck_assert_int_eq(datalist->timestamp, (time_t)hourstart);
+	ck_assert_int_eq(datalist->rx, 10);
+	ck_assert_int_eq(datalist->tx, 10);
+	dbdatalistfree(&datalist);
+
+	ret = db_getdata_range(&datalist, &datainfo, "ethtest", "percentile", 744, "2026-01-15", "");
+	ck_assert_int_eq(ret, 1);
+	ck_assert_int_eq(datainfo.count, 1);
+	ck_assert_ptr_ne(datalist, NULL);
+	ck_assert_int_eq(datalist->timestamp, (time_t)hourstart);
+	ck_assert_int_eq(datalist->rx, 10);
+	ck_assert_int_eq(datalist->tx, 10);
+	dbdatalistfree(&datalist);
+
+	ret = db_close();
+	ck_assert_int_eq(ret, 1);
+}
+END_TEST
+
 START_TEST(db_getdata_range_with_merged_interfaces)
 {
 	int ret, i;
@@ -5288,6 +5374,8 @@ void add_dbsql_tests(Suite *s)
 	tcase_add_test(tc_dbsql, db_getdata_range_can_get_hours_with_range_limiting_end);
 	tcase_add_test(tc_dbsql, db_getdata_range_can_get_hours_with_range_limiting_end_with_limit);
 	tcase_add_test(tc_dbsql, db_getdata_range_can_get_hours_with_range_on_same_hour);
+	tcase_add_test(tc_dbsql, db_getdata_range_percentile_groups_half_hour_timezone_hours);
+	tcase_add_test(tc_dbsql, db_getdata_range_percentile_aligns_group_timestamps_to_hour);
 	tcase_add_test(tc_dbsql, db_getdata_range_with_merged_interfaces);
 	tcase_add_test(tc_dbsql, db_getdata_range_with_long_merged_interfaces);
 	tcase_add_test(tc_dbsql, db_addtraffic_without_monthrotate);

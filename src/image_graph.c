@@ -721,6 +721,21 @@ int drawfiveminutes(IMAGECONTENT *ic, const int xpos, const int ypos, const int 
 	return 1;
 }
 
+static time_t percentile_hourstart(const time_t timestamp)
+{
+	struct tm tm, *d;
+
+	d = gettm(&timestamp, &tm);
+	if (d == NULL) {
+		return timestamp;
+	}
+
+	tm.tm_min = 0;
+	tm.tm_sec = 0;
+	tm.tm_isdst = -1;
+	return mktm(&tm);
+}
+
 /* pixels per hour, built-in stays 1px (master sizing); TTF widens for day labels */
 static int percentile_barwidth(const IMAGECONTENT *ic)
 {
@@ -825,11 +840,12 @@ int drawpercentile(IMAGECONTENT *ic, const int mode, const int xpos, const int y
 	double ratediv, percentileratediv;
 	struct tm tm, *d;
 	const char *val;
-	time_t current;
+	time_t current, slot, next;
 	char datebuff[DATEBUFFLEN];
 	dbdatalist *datalist = NULL, *datalist_i = NULL;
 	dbdatalistinfo datainfo;
 	percentiledata pdata;
+	int prev_mday = -1;
 
 	barwidth = percentile_barwidth(ic);
 	plot_w = PERCENTILEENTRYCOUNT * barwidth;
@@ -889,6 +905,9 @@ int drawpercentile(IMAGECONTENT *ic, const int mode, const int xpos, const int y
 	if ((uint64_t)((double)(percentile_val) / percentileratediv) > max) {
 		max = (uint64_t)((double)(percentile_val) / percentileratediv);
 	}
+	if (max == 0) {
+		max = 1;
+	}
 
 	/* scale values */
 	scaleunit = getscale(max, 1);
@@ -946,21 +965,25 @@ int drawpercentile(IMAGECONTENT *ic, const int mode, const int xpos, const int y
 	}
 
 	datalist_i = datalist;
-	current = pdata.monthbegin;
+	current = percentile_hourstart(pdata.monthbegin);
 	prev = -24;
 
 	/* draw data */
-	for (i = 0; i < PERCENTILEENTRYCOUNT; i++, current += 3600) {
+	for (i = 0; i < PERCENTILEENTRYCOUNT; i++) {
 		int day_boundary = 0;
 
 		px = x + i * barwidth;
+		d = gettm(&current, &tm);
+		if (d != NULL && (prev_mday < 0 || tm.tm_mday != prev_mday)) {
+			day_boundary = 1;
+		}
+		slot = (datalist_i != NULL) ? percentile_hourstart(datalist_i->timestamp) : 0;
 
-		if (datalist_i == NULL || current < datalist_i->timestamp) {
+		if (datalist_i == NULL || current < slot) {
 			for (b = 0; b < barwidth; b++) {
 				gdImageSetPixel(ic->im, px + b, y + 1, ic->cbgoffset);
 			}
-			if (i >= prev + 24 && i % 24 == 0 && current < pdata.dataend) {
-				d = gettm(&current, &tm);
+			if (day_boundary && d != NULL && current < pdata.dataend) {
 				imagestrftime(datebuff, sizeof(datebuff), "%d", d);
 				if (i > 0) {
 					/* left-align thick stroke on bar edge (same as 5min hour marks) */
@@ -975,56 +998,74 @@ int drawpercentile(IMAGECONTENT *ic, const int mode, const int xpos, const int y
 				}
 				imagestring(ic, FONT_ROLE_AXIS, label_x, label_y, datebuff, ic->cline);
 				prev = i;
+				if (d != NULL) {
+					prev_mday = tm.tm_mday;
+				}
 			}
-			continue;
-		}
-
-		if (i >= prev + 24 && i % 24 == 0) {
-			day_boundary = 1;
-			d = gettm(&current, &tm);
-			imagestrftime(datebuff, sizeof(datebuff), "%d", d);
-			if (i > 0) {
-				imagedrawvline(ic, px + stroke_half, y + 1, y + imageuipx(ic, 4), ic->ctext);
-			}
-			if (ic->fontctx.mode == FONT_TTF) {
-				label_x = px + 12 * barwidth - imagetextwidth(ic, FONT_ROLE_AXIS, datebuff) / 2;
-				label_y = y + imageuipx(ic, 8);
-			} else {
-				label_x = px + 12 - 4 - imageextrapx(ic, 1);
-				label_y = y + 5;
-			}
-			imagestring(ic, FONT_ROLE_AXIS, label_x, label_y, datebuff, ic->ctext);
-			prev = i;
-		}
-
-		if (mode == 0) {
-			l = (int)lrint(((double)(datalist_i->rx) / (double)ratediv / (double)max) * height);
-		} else if (mode == 1) {
-			l = (int)lrint(((double)(datalist_i->tx) / (double)ratediv / (double)max) * height);
 		} else {
-			l = (int)lrint(((double)(datalist_i->rx + datalist_i->tx) / (double)ratediv / (double)max) * height);
-		}
-		if (l > height) {
-			l = height;
-		}
-
-		/* day separator above the pole only (like 5min hour marks: never paint over traffic) */
-		if (day_boundary && i > 0) {
-			int sep_top = y - height + 1;
-			int sep_bottom = y - l;
-
-			if (sep_bottom >= sep_top) {
-				/* left-align thick stroke on bar edge so it cannot nick the previous pole */
-				imagedrawvline(ic, px + stroke_half, sep_top, sep_bottom, ic->cbgoffset);
+			if (day_boundary && d != NULL) {
+				imagestrftime(datebuff, sizeof(datebuff), "%d", d);
+				if (i > 0) {
+					imagedrawvline(ic, px + stroke_half, y + 1, y + imageuipx(ic, 4), ic->ctext);
+				}
+				if (ic->fontctx.mode == FONT_TTF) {
+					label_x = px + 12 * barwidth - imagetextwidth(ic, FONT_ROLE_AXIS, datebuff) / 2;
+					label_y = y + imageuipx(ic, 8);
+				} else {
+					label_x = px + 12 - 4 - imageextrapx(ic, 1);
+					label_y = y + 5;
+				}
+				imagestring(ic, FONT_ROLE_AXIS, label_x, label_y, datebuff, ic->ctext);
+				prev = i;
+				if (d != NULL) {
+					prev_mday = tm.tm_mday;
+				}
 			}
+
+			if (mode == 0) {
+				l = (int)lrint(((double)(datalist_i->rx) / (double)ratediv / (double)max) * height);
+			} else if (mode == 1) {
+				l = (int)lrint(((double)(datalist_i->tx) / (double)ratediv / (double)max) * height);
+			} else {
+				l = (int)lrint(((double)(datalist_i->rx + datalist_i->tx) / (double)ratediv / (double)max) * height);
+			}
+			if (l > height) {
+				l = height;
+			}
+
+			/* day separator above the pole only (like 5min hour marks: never paint over traffic) */
+			if (day_boundary && i > 0) {
+				int sep_top = y - height + 1;
+				int sep_bottom = y - l;
+
+				if (sep_bottom >= sep_top) {
+					/* left-align thick stroke on bar edge so it cannot nick the previous pole */
+					imagedrawvline(ic, px + stroke_half, sep_top, sep_bottom, ic->cbgoffset);
+				}
+			}
+
+			for (b = 0; b < barwidth; b++) {
+				drawpole(ic, px + b, y, l, 1, color);
+			}
+
+			last = i;
+			datalist_i = datalist_i->next;
 		}
 
-		for (b = 0; b < barwidth; b++) {
-			drawpole(ic, px + b, y, l, 1, color);
+		if (d != NULL) {
+			tm.tm_hour += 1;
+			tm.tm_min = 0;
+			tm.tm_sec = 0;
+			tm.tm_isdst = -1;
+			next = mktm(&tm);
+			if (next > 0) {
+				current = next;
+			} else {
+				current += 3600;
+			}
+		} else {
+			current += 3600;
 		}
-
-		last = i;
-		datalist_i = datalist_i->next;
 	}
 
 	/* redraw axes so day markers / thick dashes do not nick the strokes */
