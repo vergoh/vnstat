@@ -2156,6 +2156,235 @@ START_TEST(drawpercentile_plots_unaligned_hour_in_first_slot)
 }
 END_TEST
 
+static void prepare_fiveminute_graph_db(IMAGECONTENT *ic, const uint64_t rx, const uint64_t tx, const uint64_t timestamp, const time_t updated)
+{
+	int ret;
+
+	cfg.fontfile[0] = '\0';
+	cfg.rateunit = 0;
+	initimagecontent(ic);
+
+	ret = db_open_rw(1);
+	ck_assert_int_eq(ret, 1);
+	ret = db_addinterface("something");
+	ck_assert_int_eq(ret, 1);
+	ret = db_addtraffic_dated("something", rx, tx, timestamp);
+	ck_assert_int_eq(ret, 1);
+	ret = db_setupdated("something", updated);
+	ck_assert_int_eq(ret, 1);
+	ret = db_getinterfaceinfo("something", &ic->interface);
+	ck_assert_int_eq(ret, 1);
+
+	imageinit(ic, 900, 320);
+	layoutinit(ic, " / 5 minute", 900, 320);
+}
+
+static void finish_fiveminute_graph(IMAGECONTENT *ic)
+{
+	int ret;
+
+	gdImageDestroy(ic->im);
+	ic->im = NULL;
+	imagefontcleanup();
+	ret = db_close();
+	ck_assert_int_eq(ret, 1);
+}
+
+static int draw_fiveminutes_without_fp_error(IMAGECONTENT *ic, const int israte)
+{
+	int ret;
+
+	suppress_output();
+	feclearexcept(FE_ALL_EXCEPT);
+	feenableexcept(FE_DIVBYZERO | FE_INVALID);
+
+	ret = drawfiveminutes(ic, graph_xpos_margin(ic), 290, israte, 12, 232, 2);
+	ck_assert_int_eq(fetestexcept(FE_DIVBYZERO | FE_INVALID), 0);
+
+	fedisableexcept(FE_DIVBYZERO | FE_INVALID);
+	return ret;
+}
+
+static int fiveminute_rx_pole_height(const IMAGECONTENT *ic, const int x)
+{
+	int y, min_y, max_y;
+
+	min_y = gdImageSY(ic->im);
+	max_y = -1;
+
+	for (y = 0; y < gdImageSY(ic->im); y++) {
+		if (gdImageGetPixel(ic->im, x, y) == ic->crx) {
+			if (y < min_y) {
+				min_y = y;
+			}
+			if (y > max_y) {
+				max_y = y;
+			}
+		}
+	}
+
+	if (max_y < 0) {
+		return 0;
+	}
+
+	return max_y - min_y + 1;
+}
+
+START_TEST(drawfiveminutes_handles_zero_traffic_without_dividing_by_zero)
+{
+	IMAGECONTENT ic;
+	int ret;
+	uint64_t entry;
+
+	entry = get_timestamp(2026, 1, 15, 10, 0);
+	prepare_fiveminute_graph_db(&ic, 0, 0, entry, (time_t)entry);
+
+	ret = draw_fiveminutes_without_fp_error(&ic, 1);
+	ck_assert_int_eq(ret, 1);
+
+	finish_fiveminute_graph(&ic);
+}
+END_TEST
+
+START_TEST(drawfiveminutes_handles_one_sided_traffic_without_dividing_by_zero)
+{
+	IMAGECONTENT ic;
+	int ret;
+	uint64_t entry;
+
+	entry = get_timestamp(2026, 1, 15, 10, 0);
+
+	prepare_fiveminute_graph_db(&ic, 307200, 0, entry, (time_t)entry);
+	ret = draw_fiveminutes_without_fp_error(&ic, 1);
+	ck_assert_int_eq(ret, 1);
+	finish_fiveminute_graph(&ic);
+
+	prepare_fiveminute_graph_db(&ic, 0, 307200, entry, (time_t)entry);
+	ret = draw_fiveminutes_without_fp_error(&ic, 1);
+	ck_assert_int_eq(ret, 1);
+	finish_fiveminute_graph(&ic);
+}
+END_TEST
+
+START_TEST(drawfiveminutes_handles_peak_below_ratediv_without_dividing_by_zero)
+{
+	IMAGECONTENT ic;
+	int ret;
+	uint64_t entry;
+
+	entry = get_timestamp(2026, 1, 15, 10, 0);
+	/* 100 bytes / 300s truncates to max == 0 in rate mode */
+	prepare_fiveminute_graph_db(&ic, 100, 50, entry, (time_t)entry);
+
+	ret = draw_fiveminutes_without_fp_error(&ic, 1);
+	ck_assert_int_eq(ret, 1);
+
+	finish_fiveminute_graph(&ic);
+}
+END_TEST
+
+START_TEST(drawfiveminutes_uses_byte_scale_when_hourlyrate_disabled)
+{
+	IMAGECONTENT ic;
+	int ret, pipe, len;
+	char buffer[4096];
+	uint64_t entry;
+	const uint64_t peak = 307200; /* 300 * 1024: rate conversion would yield 1024 */
+
+	memset(buffer, 0, sizeof(buffer));
+	entry = get_timestamp(2026, 1, 15, 10, 0);
+	prepare_fiveminute_graph_db(&ic, peak, peak, entry, (time_t)entry);
+
+	debug = 1;
+	pipe = pipe_output();
+	ret = drawfiveminutes(&ic, graph_xpos_margin(&ic), 290, 0, 12, 232, 2);
+	fflush(stdout);
+	len = (int)read(pipe, buffer, sizeof(buffer) - 1);
+
+	ck_assert_int_eq(ret, 1);
+	ck_assert_int_gt(len, 1);
+	ck_assert_msg(strstr(buffer, "max divided: 307200") != NULL, "HourlyRate=0 should keep the 5-minute byte peak as the y-axis max, got:\n%s", buffer);
+	ck_assert_msg(strstr(buffer, "max divided: 1024") == NULL, "HourlyRate=0 must not divide the 5-minute y-axis max by 300, got:\n%s", buffer);
+
+	finish_fiveminute_graph(&ic);
+}
+END_TEST
+
+START_TEST(drawfiveminutes_uses_rate_scale_when_hourlyrate_enabled)
+{
+	IMAGECONTENT ic;
+	int ret, pipe, len;
+	char buffer[4096];
+	uint64_t entry;
+	const uint64_t peak = 307200; /* 300 * 1024 bytes / 300s = 1024 B/s */
+
+	memset(buffer, 0, sizeof(buffer));
+	entry = get_timestamp(2026, 1, 15, 10, 0);
+	prepare_fiveminute_graph_db(&ic, peak, peak, entry, (time_t)entry);
+
+	debug = 1;
+	pipe = pipe_output();
+	ret = drawfiveminutes(&ic, graph_xpos_margin(&ic), 290, 1, 12, 232, 2);
+	fflush(stdout);
+	len = (int)read(pipe, buffer, sizeof(buffer) - 1);
+
+	ck_assert_int_eq(ret, 1);
+	ck_assert_int_gt(len, 1);
+	ck_assert_msg(strstr(buffer, "max divided: 1024") != NULL, "HourlyRate=1 should convert the 5-minute peak to a per-second rate, got:\n%s", buffer);
+
+	finish_fiveminute_graph(&ic);
+}
+END_TEST
+
+START_TEST(drawfiveminutes_does_not_inflate_ongoing_bytes_when_hourlyrate_disabled)
+{
+	IMAGECONTENT ic;
+	int ret, plot_x, full_h, half_h;
+	uint64_t first, second;
+	const int barwidth = 2;
+	const int resultcount = 2;
+
+	cfg.fontfile[0] = '\0';
+	cfg.rateunit = 0;
+	initimagecontent(&ic);
+
+	first = get_timestamp(2026, 1, 15, 10, 0);
+	second = first + 300;
+
+	ret = db_open_rw(1);
+	ck_assert_int_eq(ret, 1);
+	ret = db_addinterface("something");
+	ck_assert_int_eq(ret, 1);
+	ret = db_addtraffic_dated("something", 307200, 307200, first);
+	ck_assert_int_eq(ret, 1);
+	ret = db_addtraffic_dated("something", 153600, 153600, second);
+	ck_assert_int_eq(ret, 1);
+	/* halfway through the last 5-minute slot so rate mode would scale by 1/e */
+	ret = db_setupdated("something", (time_t)second + 150);
+	ck_assert_int_eq(ret, 1);
+	ret = db_getinterfaceinfo("something", &ic.interface);
+	ck_assert_int_eq(ret, 1);
+
+	imageinit(&ic, 900, 320);
+	layoutinit(&ic, " / 5 minute", 900, 320);
+
+	suppress_output();
+	ret = drawfiveminutes(&ic, graph_xpos_margin(&ic), 290, 0, resultcount, 232, barwidth);
+	ck_assert_int_eq(ret, 1);
+
+	plot_x = graph_xpos_margin(&ic) + graph_axis_left(&ic) + imageuipx(&ic, GRAPH_AXIS_CROSS) + 1;
+	full_h = fiveminute_rx_pole_height(&ic, plot_x);
+	half_h = fiveminute_rx_pole_height(&ic, plot_x + barwidth);
+
+	ck_assert_int_gt(full_h, 0);
+	ck_assert_int_gt(half_h, 0);
+	ck_assert_msg(half_h * 2 < full_h + full_h / 4, "ongoing HourlyRate=0 sample should stay near half height, full=%d half=%d", full_h, half_h);
+	ck_assert_msg(half_h * 2 > full_h - full_h / 4, "ongoing HourlyRate=0 sample should stay near half height, full=%d half=%d", full_h, half_h);
+
+	finish_fiveminute_graph(&ic);
+}
+END_TEST
+
 void add_image_tests(Suite *s)
 {
 	TCase *tc_image = tcase_create("Image");
@@ -2221,5 +2450,11 @@ void add_image_tests(Suite *s)
 	tcase_add_test(tc_image, imagecentery_builtin);
 	tcase_add_test(tc_image, drawpercentile_handles_zero_traffic_without_dividing_by_zero);
 	tcase_add_test(tc_image, drawpercentile_plots_unaligned_hour_in_first_slot);
+	tcase_add_test(tc_image, drawfiveminutes_handles_zero_traffic_without_dividing_by_zero);
+	tcase_add_test(tc_image, drawfiveminutes_handles_one_sided_traffic_without_dividing_by_zero);
+	tcase_add_test(tc_image, drawfiveminutes_handles_peak_below_ratediv_without_dividing_by_zero);
+	tcase_add_test(tc_image, drawfiveminutes_uses_byte_scale_when_hourlyrate_disabled);
+	tcase_add_test(tc_image, drawfiveminutes_uses_rate_scale_when_hourlyrate_enabled);
+	tcase_add_test(tc_image, drawfiveminutes_does_not_inflate_ongoing_bytes_when_hourlyrate_disabled);
 	suite_add_tcase(s, tc_image);
 }

@@ -51,6 +51,10 @@
      was greater than 1, split hourly graph buckets in half-hour timezones,
      shifted the percentile graph when an hour did not start at :00 and could
      fail to draw the graph when the selected traffic peak was zero
+   - 5-minute graph labeled the y-axis with values 300 times too small when
+     HourlyRate was disabled, scaled the ongoing period as a rate even when
+     showing transferred bytes and could fail to draw when traffic was zero
+     or only one direction had traffic
  - New
    - Add support for suffix wildcards to the interface merge syntax
    - Support aliases with optional wildcards in interface merge syntax when

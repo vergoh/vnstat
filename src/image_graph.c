@@ -497,23 +497,29 @@ int drawfiveminutes(IMAGECONTENT *ic, const int xpos, const int ypos, const int 
 	drawarrowup(ic, x + cross, y - height);
 	drawarrowright(ic, x + (plot_w + pad_full), y);
 
-	max = datainfo.maxrx + datainfo.maxtx;
-
 	if (datainfo.maxrx == datainfo.maxtx) {
 		txh = (int)((height - FIVEMINHEIGHTOFFSET * 2) / 2);
 		rxh = height - FIVEMINHEIGHTOFFSET * 2 - txh;
-		max = (uint64_t)((double)datainfo.maxrx / ratediv);
+		max = datainfo.maxrx;
 		t = rxh;
 	} else if (datainfo.maxrx > datainfo.maxtx) {
-		txh = (int)lrint(((double)datainfo.maxtx / (double)max) * (height - FIVEMINHEIGHTOFFSET * 2));
+		txh = (int)lrint(((double)datainfo.maxtx / ((double)datainfo.maxrx + (double)datainfo.maxtx)) * (height - FIVEMINHEIGHTOFFSET * 2));
 		rxh = height - FIVEMINHEIGHTOFFSET * 2 - txh;
-		max = (uint64_t)((double)datainfo.maxrx / ratediv);
+		max = datainfo.maxrx;
 		t = rxh;
 	} else {
-		rxh = (int)lrint(((double)datainfo.maxrx / (double)max) * (height - FIVEMINHEIGHTOFFSET * 2));
+		rxh = (int)lrint(((double)datainfo.maxrx / ((double)datainfo.maxrx + (double)datainfo.maxtx)) * (height - FIVEMINHEIGHTOFFSET * 2));
 		txh = height - FIVEMINHEIGHTOFFSET * 2 - rxh;
-		max = (uint64_t)((double)datainfo.maxtx / ratediv);
+		max = datainfo.maxtx;
 		t = txh;
+	}
+
+	/* y-axis uses transfer amounts unless HourlyRate requests a per-second scale */
+	if (israte) {
+		max = (uint64_t)((double)max / ratediv);
+	}
+	if (max == 0) {
+		max = 1;
 	}
 
 	/* center line; y-axis is at x-1 after this advance (drawn at previous x+cross) */
@@ -681,7 +687,7 @@ int drawfiveminutes(IMAGECONTENT *ic, const int xpos, const int ypos, const int 
 		}
 
 		/* only the last entry can be the currently ongoing period that may need scaling */
-		if (datalist_i->next == NULL && issametimeslot(LT_5min, datalist_i->timestamp, ic->interface.updated)) {
+		if (israte && datalist_i->next == NULL && issametimeslot(LT_5min, datalist_i->timestamp, ic->interface.updated)) {
 			e = (double)(ic->interface.updated - datalist_i->timestamp) / (double)300;
 			if (e < 0.01) {
 				e = 1;
@@ -690,7 +696,11 @@ int drawfiveminutes(IMAGECONTENT *ic, const int xpos, const int ypos, const int 
 			e = 1;
 		}
 
-		t = (int)lrint(((double)datalist_i->rx / e / (double)datainfo.maxrx) * rxh);
+		if (datainfo.maxrx == 0) {
+			t = 0;
+		} else {
+			t = (int)lrint(((double)datalist_i->rx / e / (double)datainfo.maxrx) * rxh);
+		}
 		if (t > rxh) {
 			t = rxh;
 		}
@@ -698,7 +708,11 @@ int drawfiveminutes(IMAGECONTENT *ic, const int xpos, const int ypos, const int 
 			drawpole(ic, px + b, center_y - 1, t, 1, ic->crx);
 		}
 
-		t = (int)lrint(((double)datalist_i->tx / e / (double)datainfo.maxtx) * txh);
+		if (datainfo.maxtx == 0) {
+			t = 0;
+		} else {
+			t = (int)lrint(((double)datalist_i->tx / e / (double)datainfo.maxtx) * txh);
+		}
 		if (t > txh) {
 			t = txh;
 		}
