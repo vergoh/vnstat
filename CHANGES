@@ -44,6 +44,9 @@
      or an empty destination interface after a failed merge
    - Legacy database import accepted files with an unsupported version or
      invalid traffic values instead of rejecting them or using a valid backup
+   - Daily, monthly and yearly lists and --alert could show inflated estimates
+     and trigger estimate alerts for already completed time periods when the
+     latest stored entry was from an earlier timeslot
  - New
    - Add support for suffix wildcards to the interface merge syntax
    - Support aliases with optional wildcards in interface merge syntax when

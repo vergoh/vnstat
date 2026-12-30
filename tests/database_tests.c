@@ -1591,6 +1591,199 @@ START_TEST(showalert_limit_and_conditions_matter_also_for_json_output)
 }
 END_TEST
 
+static int read_piped_output(const int pipefd, char *buffer, const size_t buflen)
+{
+	ssize_t n;
+
+	memset(buffer, '\0', buflen);
+	n = read(pipefd, buffer, buflen - 1);
+	if (n < 0) {
+		return (int)n;
+	}
+	buffer[n] = '\0';
+	return (int)n;
+}
+
+START_TEST(showlist_does_not_estimate_completed_day)
+{
+	interfaceinfo ifaceinfo;
+	uint64_t created, trafficstamp, updated;
+	int ret, pipe, len;
+	char buffer[8192];
+
+	created = get_timestamp(2024, 6, 14, 12, 0);
+	trafficstamp = get_timestamp(2024, 6, 14, 18, 0);
+	updated = get_timestamp(2024, 6, 15, 0, 5);
+
+	ret = db_open_rw(1);
+	ck_assert_int_eq(ret, 1);
+	ret = db_addinterface("eth0");
+	ck_assert_int_eq(ret, 1);
+	ret = db_setcreation("eth0", (time_t)created);
+	ck_assert_int_eq(ret, 1);
+	ret = db_addtraffic_dated("eth0", 10485760, 20971520, trafficstamp);
+	ck_assert_int_eq(ret, 1);
+	ret = db_setupdated("eth0", (time_t)updated);
+	ck_assert_int_eq(ret, 1);
+	ret = db_getinterfaceinfo("eth0", &ifaceinfo);
+	ck_assert_int_eq(ret, 1);
+
+	pipe = pipe_output();
+	showlist(&ifaceinfo, "day", "", "");
+	fflush(stdout);
+	len = read_piped_output(pipe, buffer, sizeof(buffer));
+	ck_assert_int_gt(len, 1);
+	ck_assert_msg(strstr(buffer, "estimated") == NULL, "completed day list should not print an estimate:\n%s", buffer);
+
+	ret = db_close();
+	ck_assert_int_eq(ret, 1);
+}
+END_TEST
+
+START_TEST(showlist_does_not_estimate_begin_slice_before_current_day)
+{
+	interfaceinfo ifaceinfo;
+	uint64_t created, updated;
+	int ret, pipe, len;
+	char buffer[8192];
+
+	created = get_timestamp(2024, 6, 10, 12, 0);
+	updated = get_timestamp(2024, 6, 15, 12, 0);
+	cfg.listdays = 2;
+
+	ret = db_open_rw(1);
+	ck_assert_int_eq(ret, 1);
+	ret = db_addinterface("eth0");
+	ck_assert_int_eq(ret, 1);
+	ret = db_setcreation("eth0", (time_t)created);
+	ck_assert_int_eq(ret, 1);
+	ret = db_addtraffic_dated("eth0", 10485760, 20971520, get_timestamp(2024, 6, 10, 18, 0));
+	ck_assert_int_eq(ret, 1);
+	ret = db_addtraffic_dated("eth0", 11534336, 22020096, get_timestamp(2024, 6, 11, 18, 0));
+	ck_assert_int_eq(ret, 1);
+	ret = db_addtraffic_dated("eth0", 12582912, 23068672, get_timestamp(2024, 6, 12, 18, 0));
+	ck_assert_int_eq(ret, 1);
+	ret = db_addtraffic_dated("eth0", 13631488, 24117248, get_timestamp(2024, 6, 15, 11, 0));
+	ck_assert_int_eq(ret, 1);
+	ret = db_setupdated("eth0", (time_t)updated);
+	ck_assert_int_eq(ret, 1);
+	ret = db_getinterfaceinfo("eth0", &ifaceinfo);
+	ck_assert_int_eq(ret, 1);
+
+	pipe = pipe_output();
+	showlist(&ifaceinfo, "day", "2024-06-10", "");
+	fflush(stdout);
+	len = read_piped_output(pipe, buffer, sizeof(buffer));
+	ck_assert_int_gt(len, 1);
+	ck_assert_msg(strstr(buffer, "estimated") == NULL, "historical --begin slice should not print an estimate:\n%s", buffer);
+
+	ret = db_close();
+	ck_assert_int_eq(ret, 1);
+}
+END_TEST
+
+START_TEST(showlist_still_estimates_ongoing_day)
+{
+	interfaceinfo ifaceinfo;
+	uint64_t created, trafficstamp, updated;
+	int ret, pipe, len;
+	char buffer[8192];
+
+	created = get_timestamp(2024, 6, 14, 12, 0);
+	trafficstamp = get_timestamp(2024, 6, 15, 11, 0);
+	updated = get_timestamp(2024, 6, 15, 12, 0);
+
+	ret = db_open_rw(1);
+	ck_assert_int_eq(ret, 1);
+	ret = db_addinterface("eth0");
+	ck_assert_int_eq(ret, 1);
+	ret = db_setcreation("eth0", (time_t)created);
+	ck_assert_int_eq(ret, 1);
+	ret = db_addtraffic_dated("eth0", 10485760, 20971520, trafficstamp);
+	ck_assert_int_eq(ret, 1);
+	ret = db_setupdated("eth0", (time_t)updated);
+	ck_assert_int_eq(ret, 1);
+	ret = db_getinterfaceinfo("eth0", &ifaceinfo);
+	ck_assert_int_eq(ret, 1);
+
+	pipe = pipe_output();
+	showlist(&ifaceinfo, "day", "", "");
+	fflush(stdout);
+	len = read_piped_output(pipe, buffer, sizeof(buffer));
+	ck_assert_int_gt(len, 1);
+	ck_assert_msg(strstr(buffer, "estimated") != NULL, "ongoing day list should print an estimate:\n%s", buffer);
+
+	ret = db_close();
+	ck_assert_int_eq(ret, 1);
+}
+END_TEST
+
+START_TEST(showalert_does_not_estimate_completed_day)
+{
+	uint64_t created, trafficstamp, updated;
+	int ret;
+
+	created = get_timestamp(2024, 6, 14, 12, 0);
+	trafficstamp = get_timestamp(2024, 6, 14, 18, 0);
+	updated = get_timestamp(2024, 6, 15, 0, 5);
+	suppress_output();
+
+	ret = db_open_rw(1);
+	ck_assert_int_eq(ret, 1);
+	ret = db_addinterface("eth0");
+	ck_assert_int_eq(ret, 1);
+	ret = db_setcreation("eth0", (time_t)created);
+	ck_assert_int_eq(ret, 1);
+	ret = db_addtraffic_dated("eth0", 10485760, 20971520, trafficstamp);
+	ck_assert_int_eq(ret, 1);
+	ret = db_setupdated("eth0", (time_t)updated);
+	ck_assert_int_eq(ret, 1);
+
+	/* 30 MiB used is under 40 MiB, but a 00:05 extrapolation of yesterday is 288x */
+	ret = showalert("eth0", AO_Always_Output, AE_Exit_2_On_Estimate, AT_Day, AC_Total, 41943040);
+	ck_assert_int_eq(ret, 0);
+
+	ret = showalert("eth0", AO_Always_Output, AE_Exit_2_On_Limit, AT_Day, AC_Total_Estimate, 41943040);
+	ck_assert_int_eq(ret, 0);
+
+	ret = db_close();
+	ck_assert_int_eq(ret, 1);
+}
+END_TEST
+
+START_TEST(showalert_still_estimates_ongoing_day)
+{
+	uint64_t created, trafficstamp, updated;
+	int ret;
+
+	created = get_timestamp(2024, 6, 14, 12, 0);
+	trafficstamp = get_timestamp(2024, 6, 15, 11, 0);
+	updated = get_timestamp(2024, 6, 15, 12, 0);
+	suppress_output();
+
+	ret = db_open_rw(1);
+	ck_assert_int_eq(ret, 1);
+	ret = db_addinterface("eth0");
+	ck_assert_int_eq(ret, 1);
+	ret = db_setcreation("eth0", (time_t)created);
+	ck_assert_int_eq(ret, 1);
+	ret = db_addtraffic_dated("eth0", 10485760, 20971520, trafficstamp);
+	ck_assert_int_eq(ret, 1);
+	ret = db_setupdated("eth0", (time_t)updated);
+	ck_assert_int_eq(ret, 1);
+
+	/* 30 MiB used at noon estimates to about 60 MiB */
+	ret = showalert("eth0", AO_Always_Output, AE_Exit_2_On_Estimate, AT_Day, AC_Total, 41943040);
+	ck_assert_int_eq(ret, 2);
+
+	ret = showalert("eth0", AO_Always_Output, AE_Exit_2_On_Limit, AT_Day, AC_Total_Estimate, 41943040);
+	ck_assert_int_eq(ret, 2);
+
+	ret = db_close();
+	ck_assert_int_eq(ret, 1);
+}
+END_TEST
+
 void add_database_tests(Suite *s)
 {
 	TCase *tc_db = tcase_create("Database");
@@ -1651,6 +1844,11 @@ void add_database_tests(Suite *s)
 	tcase_add_test(tc_db, showalert_can_alert_on_limit_and_show_things_in_json_with_correct_return_value);
 	tcase_add_test(tc_db, showalert_limit_and_conditions_matter);
 	tcase_add_test(tc_db, showalert_limit_and_conditions_matter_also_for_json_output);
+	tcase_add_test(tc_db, showlist_does_not_estimate_completed_day);
+	tcase_add_test(tc_db, showlist_does_not_estimate_begin_slice_before_current_day);
+	tcase_add_test(tc_db, showlist_still_estimates_ongoing_day);
+	tcase_add_test(tc_db, showalert_does_not_estimate_completed_day);
+	tcase_add_test(tc_db, showalert_still_estimates_ongoing_day);
 	suite_add_tcase(s, tc_db);
 }
 

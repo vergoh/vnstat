@@ -416,11 +416,17 @@ void showlist(const interfaceinfo *ifaceinfo, const char *listname, const char *
 	datalist_i = datalist;
 
 	if (strlen(dataend) == 0 && datainfo.count > 0 && (listtype == LT_Day || listtype == LT_Month || listtype == LT_Year) && cfg.estimatevisible) {
-		estimatevisible = 1;
-		getestimates(&e_rx, &e_tx, listtype, ifaceinfo->updated, ifaceinfo->created, &datalist);
-		if (cfg.estimatebarvisible && e_rx + e_tx > datainfo.max) {
-			datainfo.max = e_rx + e_tx;
+		while (datalist_i->next != NULL) {
+			datalist_i = datalist_i->next;
 		}
+		if (issametimeslot(listtype, datalist_i->timestamp, ifaceinfo->updated)) {
+			estimatevisible = 1;
+			getestimates(&e_rx, &e_tx, listtype, ifaceinfo->updated, ifaceinfo->created, &datalist);
+			if (cfg.estimatebarvisible && e_rx + e_tx > datainfo.max) {
+				datainfo.max = e_rx + e_tx;
+			}
+		}
+		datalist_i = datalist;
 	}
 
 	if (listtype == LT_Top) {
@@ -1103,6 +1109,7 @@ int showalert(const char *interface, const AlertOutput output, const AlertExit a
 			return 1;
 		}
 		adata.timestamp = adata.datalist->timestamp;
+		adata.ongoing = (short)issametimeslot(adata.listtype, adata.datalist->timestamp, adata.ifaceinfo.updated);
 	} else {
 		if (!getpercentiledata(&adata.pdata, adata.ifaceinfo.name, limit)) {
 			exit(EXIT_FAILURE);
@@ -1122,7 +1129,7 @@ int showalert(const char *interface, const AlertOutput output, const AlertExit a
 				adata.used = (uint64_t)((double)adata.pdata.rxpercentile / (double)300);
 			}
 			snprintf(adata.conditionname, 16, "rx");
-			if (type != AT_Percentile && cfg.estimatevisible) {
+			if (type != AT_Percentile && cfg.estimatevisible && adata.ongoing) {
 				getestimates(&e_rx, &e_tx, adata.listtype, adata.ifaceinfo.updated, adata.ifaceinfo.created, &adata.datalist);
 				adata.e_used = e_rx;
 			}
@@ -1134,7 +1141,7 @@ int showalert(const char *interface, const AlertOutput output, const AlertExit a
 				adata.used = (uint64_t)((double)adata.pdata.txpercentile / (double)300);
 			}
 			snprintf(adata.conditionname, 16, "tx");
-			if (type != AT_Percentile && cfg.estimatevisible) {
+			if (type != AT_Percentile && cfg.estimatevisible && adata.ongoing) {
 				getestimates(&e_rx, &e_tx, adata.listtype, adata.ifaceinfo.updated, adata.ifaceinfo.created, &adata.datalist);
 				adata.e_used = e_tx;
 			}
@@ -1146,26 +1153,32 @@ int showalert(const char *interface, const AlertOutput output, const AlertExit a
 				adata.used = (uint64_t)((double)adata.pdata.sumpercentile / (double)300);
 			}
 			snprintf(adata.conditionname, 16, "total");
-			if (type != AT_Percentile && cfg.estimatevisible) {
+			if (type != AT_Percentile && cfg.estimatevisible && adata.ongoing) {
 				getestimates(&e_rx, &e_tx, adata.listtype, adata.ifaceinfo.updated, adata.ifaceinfo.created, &adata.datalist);
 				adata.e_used = e_rx + e_tx;
 			}
 			break;
 		case AC_RX_Estimate:
+			if (adata.ongoing) {
+				getestimates(&e_rx, &e_tx, adata.listtype, adata.ifaceinfo.updated, adata.ifaceinfo.created, &adata.datalist);
+			}
 			adata.ongoing = 0;
-			getestimates(&e_rx, &e_tx, adata.listtype, adata.ifaceinfo.updated, adata.ifaceinfo.created, &adata.datalist);
 			adata.used = e_rx;
 			snprintf(adata.conditionname, 16, "rx estimate");
 			break;
 		case AC_TX_Estimate:
+			if (adata.ongoing) {
+				getestimates(&e_rx, &e_tx, adata.listtype, adata.ifaceinfo.updated, adata.ifaceinfo.created, &adata.datalist);
+			}
 			adata.ongoing = 0;
-			getestimates(&e_rx, &e_tx, adata.listtype, adata.ifaceinfo.updated, adata.ifaceinfo.created, &adata.datalist);
 			adata.used = e_tx;
 			snprintf(adata.conditionname, 16, "tx estimate");
 			break;
 		case AC_Total_Estimate:
+			if (adata.ongoing) {
+				getestimates(&e_rx, &e_tx, adata.listtype, adata.ifaceinfo.updated, adata.ifaceinfo.created, &adata.datalist);
+			}
 			adata.ongoing = 0;
-			getestimates(&e_rx, &e_tx, adata.listtype, adata.ifaceinfo.updated, adata.ifaceinfo.created, &adata.datalist);
 			adata.used = e_rx + e_tx;
 			snprintf(adata.conditionname, 16, "total estimate");
 			break;
