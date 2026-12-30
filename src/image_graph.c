@@ -980,7 +980,6 @@ int drawpercentile(IMAGECONTENT *ic, const int mode, const int xpos, const int y
 
 	datalist_i = datalist;
 	current = percentile_hourstart(pdata.monthbegin);
-	prev = -24;
 
 	/* draw data */
 	for (i = 0; i < PERCENTILEENTRYCOUNT; i++) {
@@ -1011,7 +1010,6 @@ int drawpercentile(IMAGECONTENT *ic, const int mode, const int xpos, const int y
 					label_y = y + 5;
 				}
 				imagestring(ic, FONT_ROLE_AXIS, label_x, label_y, datebuff, ic->cline);
-				prev = i;
 				if (d != NULL) {
 					prev_mday = tm.tm_mday;
 				}
@@ -1030,7 +1028,6 @@ int drawpercentile(IMAGECONTENT *ic, const int mode, const int xpos, const int y
 					label_y = y + 5;
 				}
 				imagestring(ic, FONT_ROLE_AXIS, label_x, label_y, datebuff, ic->ctext);
-				prev = i;
 				if (d != NULL) {
 					prev_mday = tm.tm_mday;
 				}
