@@ -36,7 +36,11 @@ function vnstat_run($command)
 		$stderr = "";
 	}
 	if (strlen($stderr) > 0) {
-		fwrite(STDERR, $stderr);
+		if (defined('STDERR')) {
+			fwrite(STDERR, $stderr);
+		} else {
+			error_log(rtrim($stderr));
+		}
 	}
 	return array($stdout, $stderr, $status);
 }
@@ -85,7 +89,7 @@ if (count($interfaces) == 0) {
 $iface = "";
 $selected = false;
 if (isset($_SERVER['PATH_INFO']) && is_string($_SERVER['PATH_INFO'])) {
-	$fields = explode('/', $_SERVER['PATH_INFO']);
+	$fields = explode('/', rtrim($_SERVER['PATH_INFO'], '/'));
 	$interface = $fields[count($fields) - 1];
 	if ($interface !== '') {
 		$found = false;
