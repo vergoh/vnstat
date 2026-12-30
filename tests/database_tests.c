@@ -14,6 +14,7 @@
 
 int writedb(DATA *data, const char *iface, const char *dirname, int newdb);
 int backupdb(const char *current, const char *backup);
+static int write_legacy_dbfile(DATA *data, const char *filename, int version);
 
 START_TEST(initdb_activates_database)
 {
@@ -157,6 +158,148 @@ START_TEST(validatedb_with_top10_use)
 	data.top10[2].used = 1;
 	data.top10[5].used = 1;
 	ck_assert_int_eq(validatedb(&data), 0);
+}
+END_TEST
+
+START_TEST(validatedb_rejects_unsupported_legacy_version)
+{
+	DATA data;
+	initdb(&data);
+	suppress_output();
+	strcpy(data.interface, "ethtest");
+	data.version = 2;
+	ck_assert_int_eq(validatedb(&data), 0);
+	data.version = 0;
+	ck_assert_int_eq(validatedb(&data), 0);
+	data.version = -2;
+	ck_assert_int_eq(validatedb(&data), 0);
+}
+END_TEST
+
+START_TEST(validatedb_rejects_invalid_hour_and_timestamps)
+{
+	DATA data;
+	initdb(&data);
+	suppress_output();
+	strcpy(data.interface, "ethtest");
+	ck_assert_int_eq(validatedb(&data), 1);
+
+	data.hour[0].date = -1;
+	ck_assert_int_eq(validatedb(&data), 0);
+
+	initdb(&data);
+	strcpy(data.interface, "ethtest");
+	data.created = -1;
+	ck_assert_int_eq(validatedb(&data), 0);
+
+	initdb(&data);
+	strcpy(data.interface, "ethtest");
+	data.day[0].date = -1;
+	ck_assert_int_eq(validatedb(&data), 0);
+}
+END_TEST
+
+START_TEST(validatedb_rejects_kib_remainder_and_mib_overflow)
+{
+	DATA data;
+	initdb(&data);
+	suppress_output();
+	strcpy(data.interface, "ethtest");
+
+	data.day[0].rxk = 1024;
+	ck_assert_int_eq(validatedb(&data), 0);
+
+	initdb(&data);
+	strcpy(data.interface, "ethtest");
+	data.totalrxk = 1024;
+	ck_assert_int_eq(validatedb(&data), 0);
+
+	initdb(&data);
+	strcpy(data.interface, "ethtest");
+	data.day[0].rx = (UINT64_MAX / 1024 / 1024) + 1;
+	data.totalrx = data.day[0].rx;
+	ck_assert_int_eq(validatedb(&data), 0);
+}
+END_TEST
+
+START_TEST(readdb_rejects_unsupported_legacy_version)
+{
+	DATA data;
+	int versions[] = {0, 1, 2, -2};
+	int i;
+
+	initdb(&data);
+	disable_logprints();
+	strcpy(data.interface, "ethtest");
+	strcpy(data.nick, "ethtest");
+
+	for (i = 0; i < 4; i++) {
+		ck_assert_int_eq(clean_testdbdir(), 1);
+		ck_assert_int_eq(write_legacy_dbfile(&data, TESTDBDIR"/ethtest", versions[i]), 1);
+		ck_assert_int_eq(readdb(&data, "ethtest", TESTDBDIR, 0), -1);
+	}
+}
+END_TEST
+
+START_TEST(readdb_uses_backup_when_primary_has_unsupported_version)
+{
+	DATA data, backup;
+
+	initdb(&data);
+	initdb(&backup);
+	disable_logprints();
+	strcpy(data.interface, "ethtest");
+	strcpy(data.nick, "ethtest");
+	data.totalrx = 1;
+	strcpy(backup.interface, "ethtest");
+	strcpy(backup.nick, "ethtest");
+	backup.totalrx = 999;
+
+	ck_assert_int_eq(clean_testdbdir(), 1);
+	ck_assert_int_eq(write_legacy_dbfile(&data, TESTDBDIR"/ethtest", 2), 1);
+	ck_assert_int_eq(write_legacy_dbfile(&backup, TESTDBDIR"/.ethtest", LEGACYDBVERSION), 1);
+	ck_assert_int_eq(readdb(&data, "ethtest", TESTDBDIR, 0), 0);
+	ck_assert_int_eq(data.version, LEGACYDBVERSION);
+	ck_assert_int_eq(data.totalrx, 999);
+}
+END_TEST
+
+START_TEST(readdb_rejects_backup_with_unsupported_legacy_version)
+{
+	DATA data, backup;
+
+	initdb(&data);
+	initdb(&backup);
+	disable_logprints();
+	strcpy(data.interface, "ethtest");
+	strcpy(data.nick, "ethtest");
+	strcpy(backup.interface, "ethtest");
+	strcpy(backup.nick, "ethtest");
+	backup.totalrx = 999;
+
+	ck_assert_int_eq(clean_testdbdir(), 1);
+	ck_assert_int_eq(create_zerosize_dbfile("ethtest"), 1);
+	ck_assert_int_eq(write_legacy_dbfile(&backup, TESTDBDIR"/.ethtest", 2), 1);
+	ck_assert_int_eq(readdb(&data, "ethtest", TESTDBDIR, 0), -1);
+}
+END_TEST
+
+START_TEST(readdb_rejects_backup_with_newer_legacy_version)
+{
+	DATA data, backup;
+
+	initdb(&data);
+	initdb(&backup);
+	disable_logprints();
+	strcpy(data.interface, "ethtest");
+	strcpy(data.nick, "ethtest");
+	strcpy(backup.interface, "ethtest");
+	strcpy(backup.nick, "ethtest");
+
+	ck_assert_int_eq(clean_testdbdir(), 1);
+	ck_assert_int_eq(create_zerosize_dbfile("ethtest"), 1);
+	ck_assert_int_eq(write_legacy_dbfile(&backup, TESTDBDIR"/.ethtest", LEGACYDBVERSION + 1), 1);
+	ck_assert_int_eq(readdb(&data, "ethtest", TESTDBDIR, 0), -1);
 }
 END_TEST
 
@@ -892,6 +1035,37 @@ START_TEST(importlegacydb_can_detect_when_database_read_fails)
 }
 END_TEST
 
+START_TEST(importlegacydb_does_not_import_unsupported_legacy_version)
+{
+	int ret;
+	DATA data;
+
+	initdb(&data);
+	disable_logprints();
+
+	ret = db_open_rw(1);
+	ck_assert_int_eq(ret, 1);
+
+	strcpy(data.interface, "ethtest");
+	strcpy(data.nick, "ethtest");
+	data.totalrx = 123;
+	data.totaltx = 321;
+	data.day[0].used = 1;
+	data.day[0].rx = 123;
+	data.day[0].tx = 321;
+
+	ck_assert_int_eq(clean_testdbdir(), 1);
+	ck_assert_int_eq(write_legacy_dbfile(&data, TESTDBDIR"/ethtest", 2), 1);
+
+	ret = importlegacydb("ethtest", TESTDBDIR);
+	ck_assert_int_eq(ret, 0);
+	ck_assert_int_eq(db_getinterfacecountbyname("ethtest"), 0);
+
+	ret = db_close();
+	ck_assert_int_eq(ret, 1);
+}
+END_TEST
+
 START_TEST(importlegacydb_can_import_legacy_database)
 {
 	int ret, i;
@@ -1433,6 +1607,13 @@ void add_database_tests(Suite *s)
 	tcase_add_test(tc_db, validatedb_with_initdb);
 	tcase_add_test(tc_db, validatedb_with_invalid_totals);
 	tcase_add_test(tc_db, validatedb_with_top10_use);
+	tcase_add_test(tc_db, validatedb_rejects_unsupported_legacy_version);
+	tcase_add_test(tc_db, validatedb_rejects_invalid_hour_and_timestamps);
+	tcase_add_test(tc_db, validatedb_rejects_kib_remainder_and_mib_overflow);
+	tcase_add_test(tc_db, readdb_rejects_unsupported_legacy_version);
+	tcase_add_test(tc_db, readdb_uses_backup_when_primary_has_unsupported_version);
+	tcase_add_test(tc_db, readdb_rejects_backup_with_unsupported_legacy_version);
+	tcase_add_test(tc_db, readdb_rejects_backup_with_newer_legacy_version);
 	tcase_add_test(tc_db, database_outputs_do_not_crash);
 	tcase_add_test(tc_db, jsondate_uses_utc_when_configured);
 	tcase_add_test(tc_db, xmldate_uses_utc_when_configured);
@@ -1460,6 +1641,7 @@ void add_database_tests(Suite *s)
 	tcase_add_test(tc_db, showbar_with_half_and_half_of_half);
 	tcase_add_test(tc_db, importlegacydb_does_not_overwrite_existing_interface_data);
 	tcase_add_test(tc_db, importlegacydb_can_detect_when_database_read_fails);
+	tcase_add_test(tc_db, importlegacydb_does_not_import_unsupported_legacy_version);
 	tcase_add_test(tc_db, importlegacydb_can_import_legacy_database);
 	tcase_add_test(tc_db, showalert_shows_nothing_with_none_type);
 	tcase_add_test(tc_db, showalert_shows_nothing_in_json_with_none_type);
@@ -1470,6 +1652,30 @@ void add_database_tests(Suite *s)
 	tcase_add_test(tc_db, showalert_limit_and_conditions_matter);
 	tcase_add_test(tc_db, showalert_limit_and_conditions_matter_also_for_json_output);
 	suite_add_tcase(s, tc_db);
+}
+
+static int write_legacy_dbfile(DATA *data, const char *filename, int version)
+{
+	FILE *testdb;
+	int saved_version;
+
+	saved_version = data->version;
+	data->version = version;
+
+	if ((testdb = fopen(filename, "w")) == NULL) {
+		data->version = saved_version;
+		return 0;
+	}
+
+	if (fwrite(data, sizeof(DATA), 1, testdb) != 1) {
+		fclose(testdb);
+		data->version = saved_version;
+		return 0;
+	}
+
+	fclose(testdb);
+	data->version = saved_version;
+	return 1;
 }
 
 int writedb(DATA *data, const char *iface, const char *dirname, int newdb)

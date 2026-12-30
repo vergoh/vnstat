@@ -178,6 +178,12 @@ int readdb(DATA *data, const char *iface, const char *dirname, const int force)
 				printf("db: Database for interface \"%s\" fails to validate, trying with backup\n", data->interface);
 			}
 		}
+	} else if (data->version < LEGACYDBVERSION && data->version != -1) {
+		/* import is supported only from LEGACYDBVERSION */
+		data->version = -1;
+		if (debug) {
+			printf("db: Database for interface \"%s\" has unsupported version, trying with backup\n", data->interface);
+		}
 	}
 
 	/* convert old database to new format if necessary */
@@ -215,26 +221,27 @@ int readdb(DATA *data, const char *iface, const char *dirname, const int force)
 			data->interface[sizeof(data->interface) - 1] = '\0';
 			data->nick[sizeof(data->nick) - 1] = '\0';
 
-			if (data->version == LEGACYDBVERSION) {
-				if (!validatedb(data)) {
-					data->version = -1;
-					if (debug) {
-						printf("db: Backup database for interface \"%s\" fails to validate\n", data->interface);
-					}
+			if (data->version != LEGACYDBVERSION) {
+				data->version = -1;
+				if (debug) {
+					printf("db: Backup database for interface \"%s\" has unsupported version\n", data->interface);
+				}
+			} else if (!validatedb(data)) {
+				data->version = -1;
+				if (debug) {
+					printf("db: Backup database for interface \"%s\" fails to validate\n", data->interface);
 				}
 			}
 
 			if (data->version != LEGACYDBVERSION) {
-				if (data->version == -1) {
-					snprintf(errorstring, 1024, "Unable to use database \"%s\" or its backup.", file);
-					printe(PT_Error);
-					fclose(legacydb);
+				snprintf(errorstring, 1024, "Unable to use database \"%s\" or its backup.", file);
+				printe(PT_Error);
+				fclose(legacydb);
 
-					if (noexit) {
-						return -1;
-					} else {
-						exit(EXIT_FAILURE);
-					}
+				if (noexit) {
+					return -1;
+				} else {
+					exit(EXIT_FAILURE);
 				}
 			}
 			snprintf(errorstring, 1024, "Database possibly corrupted, using backup instead.");
@@ -362,7 +369,7 @@ int validatedb(DATA *data)
 	data->interface[sizeof(data->interface) - 1] = '\0';
 	data->nick[sizeof(data->nick) - 1] = '\0';
 
-	if (data->version > LEGACYDBVERSION) {
+	if (data->version != LEGACYDBVERSION) {
 		snprintf(errorstring, 1024, "%s: %s version: %d", data->interface, invaliddb, data->version);
 		printe(PT_Error);
 		return 0;
@@ -380,8 +387,20 @@ int validatedb(DATA *data)
 		return 0;
 	}
 
-	if (!data->created || !data->lastupdated || !data->btime) {
+	if (data->created <= 0 || data->lastupdated <= 0 || data->btime <= 0) {
 		snprintf(errorstring, 1024, "%s: %s timestamp.", data->interface, invaliddb);
+		printe(PT_Error);
+		return 0;
+	}
+
+	if (data->totalrxk < 0 || data->totaltxk < 0 || data->totalrxk > 1023 || data->totaltxk > 1023) {
+		snprintf(errorstring, 1024, "%s: %s total traffic remainder.", data->interface, invaliddb);
+		printe(PT_Error);
+		return 0;
+	}
+
+	if (data->totalrx > UINT64_MAX / 1024 / 1024 || data->totaltx > UINT64_MAX / 1024 / 1024) {
+		snprintf(errorstring, 1024, "%s: %s total traffic overflow.", data->interface, invaliddb);
 		printe(PT_Error);
 		return 0;
 	}
@@ -394,8 +413,18 @@ int validatedb(DATA *data)
 			printe(PT_Error);
 			return 0;
 		}
-		if (data->day[i].rxk < 0 || data->day[i].txk < 0) {
+		if (data->day[i].rxk < 0 || data->day[i].txk < 0 || data->day[i].rxk > 1023 || data->day[i].txk > 1023) {
 			snprintf(errorstring, 1024, "%s: %s daily traffic: %d", data->interface, invaliddb, i);
+			printe(PT_Error);
+			return 0;
+		}
+		if (data->day[i].rx > UINT64_MAX / 1024 / 1024 || data->day[i].tx > UINT64_MAX / 1024 / 1024) {
+			snprintf(errorstring, 1024, "%s: %s daily traffic overflow: %d", data->interface, invaliddb, i);
+			printe(PT_Error);
+			return 0;
+		}
+		if (data->day[i].used && data->day[i].date <= 0) {
+			snprintf(errorstring, 1024, "%s: %s daily timestamp: %d", data->interface, invaliddb, i);
 			printe(PT_Error);
 			return 0;
 		}
@@ -437,8 +466,18 @@ int validatedb(DATA *data)
 			printe(PT_Error);
 			return 0;
 		}
-		if (data->month[i].rxk < 0 || data->month[i].txk < 0) {
+		if (data->month[i].rxk < 0 || data->month[i].txk < 0 || data->month[i].rxk > 1023 || data->month[i].txk > 1023) {
 			snprintf(errorstring, 1024, "%s: %s monthly traffic: %d", data->interface, invaliddb, i);
+			printe(PT_Error);
+			return 0;
+		}
+		if (data->month[i].rx > UINT64_MAX / 1024 / 1024 || data->month[i].tx > UINT64_MAX / 1024 / 1024) {
+			snprintf(errorstring, 1024, "%s: %s monthly traffic overflow: %d", data->interface, invaliddb, i);
+			printe(PT_Error);
+			return 0;
+		}
+		if (data->month[i].used && data->month[i].month <= 0) {
+			snprintf(errorstring, 1024, "%s: %s monthly timestamp: %d", data->interface, invaliddb, i);
 			printe(PT_Error);
 			return 0;
 		}
@@ -479,8 +518,18 @@ int validatedb(DATA *data)
 			printe(PT_Error);
 			return 0;
 		}
-		if (data->top10[i].rxk < 0 || data->top10[i].txk < 0) {
+		if (data->top10[i].rxk < 0 || data->top10[i].txk < 0 || data->top10[i].rxk > 1023 || data->top10[i].txk > 1023) {
 			snprintf(errorstring, 1024, "%s: %s top10 traffic: %d", data->interface, invaliddb, i);
+			printe(PT_Error);
+			return 0;
+		}
+		if (data->top10[i].rx > UINT64_MAX / 1024 / 1024 || data->top10[i].tx > UINT64_MAX / 1024 / 1024) {
+			snprintf(errorstring, 1024, "%s: %s top10 traffic overflow: %d", data->interface, invaliddb, i);
+			printe(PT_Error);
+			return 0;
+		}
+		if (data->top10[i].used && data->top10[i].date <= 0) {
+			snprintf(errorstring, 1024, "%s: %s top10 timestamp: %d", data->interface, invaliddb, i);
 			printe(PT_Error);
 			return 0;
 		}
@@ -490,6 +539,19 @@ int validatedb(DATA *data)
 			return 0;
 		} else if (!data->top10[i].used) {
 			used = 0;
+		}
+	}
+
+	for (i = 0; i < 24; i++) {
+		if (data->hour[i].date < 0) {
+			snprintf(errorstring, 1024, "%s: %s hourly timestamp: %d", data->interface, invaliddb, i);
+			printe(PT_Error);
+			return 0;
+		}
+		if (data->hour[i].rx > UINT64_MAX / 1024 || data->hour[i].tx > UINT64_MAX / 1024) {
+			snprintf(errorstring, 1024, "%s: %s hourly traffic overflow: %d", data->interface, invaliddb, i);
+			printe(PT_Error);
+			return 0;
 		}
 	}
 

@@ -42,6 +42,8 @@
      the defined buffer sizes
    - --merge could leave the destination database with an open transaction
      or an empty destination interface after a failed merge
+   - Legacy database import accepted files with an unsupported version or
+     invalid traffic values instead of rejecting them or using a valid backup
  - New
    - Add support for suffix wildcards to the interface merge syntax
    - Support aliases with optional wildcards in interface merge syntax when
