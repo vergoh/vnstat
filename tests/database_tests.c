@@ -434,7 +434,7 @@ END_TEST
 
 START_TEST(showjson_uses_utc_timestamps_when_configured)
 {
-	char buffer[2048], expected[64];
+	char buffer[2048], expected[96];
 	uint64_t stamp, hourstamp;
 	int ret, pipe, len;
 
