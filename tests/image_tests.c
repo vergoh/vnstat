@@ -50,6 +50,7 @@ START_TEST(imageinit_exits_when_image_create_fails)
 
 	initimagecontent(&ic);
 	suppress_output();
+	fclose(stderr);
 	imageinit(&ic, 0, 0);
 }
 END_TEST
@@ -60,6 +61,7 @@ START_TEST(imageinit_exits_when_image_dimensions_are_negative)
 
 	initimagecontent(&ic);
 	suppress_output();
+	fclose(stderr);
 	imageinit(&ic, -1, 10);
 }
 END_TEST
