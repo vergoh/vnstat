@@ -582,15 +582,19 @@ void rtrimspaces(char *s)
 char *getimagevalue(const uint64_t b, const int len, const int israte)
 {
 	static char buffer[64];
-	int i, declen = 0, unit = 0, p = 1024;
+	int i, declen = 0, unit, p = 1024;
 	uint64_t limit;
 
 	if (b == 0) {
 		snprintf(buffer, 64, "%*s", len, "--");
 	} else {
-		if (israte && (getunit() == 2 || getunit() == 4)) {
-			p = 1000;
+		if (israte) {
 			unit = getunit();
+		} else {
+			unit = cfg.unitmode;
+		}
+		if (unit == 2 || unit == 4) {
+			p = 1000;
 		}
 		for (i = UNITPREFIXCOUNT - 1; i > 0; i--) {
 			limit = (uint64_t)(pow(p, i - 1)) * 1000;
@@ -624,6 +628,9 @@ char *getimagescale(const uint64_t b, const int israte)
 			}
 			snprintf(buffer, 8, "%s", getrateunitprefix(unit, div));
 		} else {
+			if (cfg.unitmode == 2) {
+				p = 1000;
+			}
 			while (div < UNITPREFIXCOUNT && (double)b >= (pow(p, div - 1) * 1000)) {
 				div++;
 			}
@@ -641,7 +648,7 @@ uint64_t getscale(const uint64_t input, const int israte)
 
 	unit = getunit();
 
-	if (israte && (unit == 2 || unit == 4)) {
+	if ((israte && (unit == 2 || unit == 4)) || (!israte && cfg.unitmode == 2)) {
 		div = 1000;
 	}
 

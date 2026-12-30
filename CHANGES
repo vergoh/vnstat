@@ -65,6 +65,8 @@
      average rates after a completed sample and printed the error onto the
      live status line without the summary if the monitored interface
      disappeared
+   - Image output graphs labeled the y-axis with SI units while scaling tick
+     values with 1024 based units when UnitMode was 2 and rates were not shown
  - New
    - Add support for suffix wildcards to the interface merge syntax
    - Support aliases with optional wildcards in interface merge syntax when
