@@ -191,12 +191,35 @@ void imagedrawrect(IMAGECONTENT *ic, const int x1, const int y1, const int x2, c
 
 void imagedrawdashedhline(IMAGECONTENT *ic, const int x1, const int x2, const int y, const int color)
 {
-	int t, i, y0;
+	int t, i, y0, xa, xb, x, dashstep, on;
 
 	t = imageuipx(ic, 1);
 	y0 = y - t / 2;
+	if (x1 <= x2) {
+		xa = x1;
+		xb = x2;
+	} else {
+		xa = x2;
+		xb = x1;
+	}
+
+	/* Draw dashes ourselves. libgd's gdImageDashedLine() computes
+	 * thick / sin(atan2(dy, dx)) and a horizontal line makes that
+	 * sin(0). The library guards the divide, but some compilers still
+	 * emit it which raises SIGFPE when FE_DIVBYZERO is trapped. */
 	for (i = 0; i < t; i++) {
-		gdImageDashedLine(ic->im, x1, y0 + i, x2, y0 + i, color);
+		dashstep = 0;
+		on = 1;
+		for (x = xa; x <= xb; x++) {
+			dashstep++;
+			if (dashstep == gdDashSize) {
+				dashstep = 0;
+				on = !on;
+			}
+			if (on) {
+				gdImageSetPixel(ic->im, x, y0 + i, color);
+			}
+		}
 	}
 }
 

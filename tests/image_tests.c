@@ -1538,6 +1538,21 @@ START_TEST(imagestring_and_draw_helpers_smoke)
 
 	ck_assert_int_eq(gdImageGetPixel(ic.im, 10, 10), ic.cline);
 
+	/* libgd dash phase: first dash is gdDashSize-1 pixels, then gdDashSize off/on */
+	ck_assert_int_eq(gdImageGetPixel(ic.im, 5, 35), ic.clinel);
+	ck_assert_int_eq(gdImageGetPixel(ic.im, 6, 35), ic.clinel);
+	ck_assert_int_eq(gdImageGetPixel(ic.im, 7, 35), ic.clinel);
+	ck_assert_int_ne(gdImageGetPixel(ic.im, 8, 35), ic.clinel);
+	ck_assert_int_eq(gdImageGetPixel(ic.im, 12, 35), ic.clinel);
+
+	suppress_output();
+	feclearexcept(FE_ALL_EXCEPT);
+	feenableexcept(FE_DIVBYZERO | FE_INVALID);
+	imagedrawdashedhline(&ic, 5, 50, 36, ic.clinel);
+	imagedrawdashedhline(&ic, 50, 5, 37, ic.clinel);
+	ck_assert_int_eq(fetestexcept(FE_DIVBYZERO | FE_INVALID), 0);
+	fedisableexcept(FE_DIVBYZERO | FE_INVALID);
+
 	drawpercentilelegend(&ic, 10, 45, 0, 1000);
 
 	gdImageDestroy(ic.im);
