@@ -1406,7 +1406,7 @@ void handleifselection(PARAMS *p)
 			}
 		}
 
-		if (dbifcount > 0 && ifcount > 0) {
+		if (dbifcount > 0 && ifcount > 0 && ifl != NULL) {
 			dbifl_iterator = dbifl;
 			while (dbifl_iterator != NULL) {
 				if (iflistsearch(&ifl, dbifl_iterator->interface)) {
@@ -1421,7 +1421,7 @@ void handleifselection(PARAMS *p)
 		}
 
 		if (!iffound) {
-			if (ifcount > 0) {
+			if (ifcount > 0 && ifl != NULL) {
 				strncpy_nt(p->interface, ifl->interface, MAXIFLEN);
 				if (debug)
 					printf("Automatically selected interface without db: \"%s\"\n", p->interface);

@@ -882,6 +882,68 @@ START_TEST(handleifselection_exits_when_no_suitable_interface_is_available_for_t
 }
 END_TEST
 
+START_TEST(handleifselection_exits_when_proc_lists_only_excluded_interfaces_for_traffic)
+{
+	PARAMS p;
+	initparams(&p);
+
+	p.defaultiface = 1;
+	p.query = 0;
+	p.traffic = 1;
+	strncpy_nt(p.interface, "default", 32);
+
+	ck_assert_int_eq(remove_directory(TESTDIR), 1);
+	/* fake_proc_net_dev("w") always writes lo; adding sit0 leaves no usable interface */
+	fake_proc_net_dev("w", "sit0", 0, 0, 0, 0);
+
+	suppress_output();
+	handleifselection(&p);
+}
+END_TEST
+
+START_TEST(handleifselection_exits_when_proc_lists_only_excluded_interfaces_for_livetraffic)
+{
+	PARAMS p;
+	initparams(&p);
+
+	p.defaultiface = 1;
+	p.query = 0;
+	p.livetraffic = 1;
+	strncpy_nt(p.interface, "default", 32);
+
+	ck_assert_int_eq(remove_directory(TESTDIR), 1);
+	fake_proc_net_dev("w", "sit0", 0, 0, 0, 0);
+
+	suppress_output();
+	handleifselection(&p);
+}
+END_TEST
+
+START_TEST(handleifselection_exits_when_proc_lists_only_excluded_interfaces_even_if_database_has_interfaces)
+{
+	int ret;
+	PARAMS p;
+	initparams(&p);
+
+	p.defaultiface = 1;
+	p.query = 0;
+	p.traffic = 1;
+	strncpy_nt(p.interface, "default", 32);
+
+	ck_assert_int_eq(remove_directory(TESTDIR), 1);
+	fake_proc_net_dev("w", "sit0", 0, 0, 0, 0);
+
+	ret = db_open_rw(1);
+	ck_assert_int_eq(ret, 1);
+
+	ret = db_addinterface("ethsomething");
+	ck_assert_int_eq(ret, 1);
+
+	suppress_output();
+	handleifselection(&p);
+}
+END_TEST
+
 START_TEST(handleifselection_can_select_interface_without_database_for_traffic)
 {
 	PARAMS p;
@@ -1923,6 +1985,9 @@ void add_cli_tests(Suite *s)
 	tcase_add_test(tc_cli, handleifselection_selects_only_interface_from_database_for_query);
 	tcase_add_test(tc_cli, handleifselection_selects_highest_traffic_interface_from_database_for_query);
 	tcase_add_exit_test(tc_cli, handleifselection_exits_when_no_suitable_interface_is_available_for_traffic, 1);
+	tcase_add_exit_test(tc_cli, handleifselection_exits_when_proc_lists_only_excluded_interfaces_for_traffic, 1);
+	tcase_add_exit_test(tc_cli, handleifselection_exits_when_proc_lists_only_excluded_interfaces_for_livetraffic, 1);
+	tcase_add_exit_test(tc_cli, handleifselection_exits_when_proc_lists_only_excluded_interfaces_even_if_database_has_interfaces, 1);
 	tcase_add_test(tc_cli, handleifselection_can_select_interface_without_database_for_traffic);
 	tcase_add_exit_test(tc_cli, handleifselection_exits_if_only_database_shows_interfaces_for_traffic, 1);
 	tcase_add_test(tc_cli, handleifselection_selects_only_available_interfaces_for_traffic);
