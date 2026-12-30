@@ -696,7 +696,7 @@ void drawsummary_alltime(IMAGECONTENT *ic, const int x, const int y)
 {
 	int title_x, col_right, since_x;
 	struct tm tm, *d;
-	char buffer[512], datebuff[16], daytemp[32];
+	char buffer[512], datebuff[DATEBUFFLEN], daytemp[DATEBUFFLEN + 8];
 
 	if (ic->fontctx.mode == FONT_TTF) {
 		col_right = x + imagetextwidth(ic, FONT_ROLE_BODY, summary_stack_sample);
@@ -710,12 +710,8 @@ void drawsummary_alltime(IMAGECONTENT *ic, const int x, const int y)
 			ic->interface.rxtotal, ic->interface.txtotal);
 
 		d = gettm(&ic->interface.created, &tm);
-		if (d != NULL) {
-			strftime(datebuff, 16, cfg.tformat, d);
-		} else {
-			datebuff[0] = '\0';
-		}
-		snprintf(daytemp, 24, "since %s", datebuff);
+		imagestrftime(datebuff, sizeof(datebuff), cfg.tformat, d);
+		snprintf(daytemp, sizeof(daytemp), "since %s", datebuff);
 		since_x = col_right + 2 * ic->fontctx.cw - imagetextwidth(ic, FONT_ROLE_BODY, daytemp);
 		imagestring(ic, FONT_ROLE_BODY, since_x, y + (7 * ic->lineheight), daytemp, ic->ctext);
 		return;
@@ -734,13 +730,9 @@ void drawsummary_alltime(IMAGECONTENT *ic, const int x, const int y)
 	strncat(buffer, getvalue(ic->interface.rxtotal + ic->interface.txtotal, 12, RT_Normal), 32);
 	imagestring(ic, FONT_ROLE_BODY, x, y + (ic->lineheight * 9 / 2), buffer, ic->ctext);
 	d = gettm(&ic->interface.created, &tm);
-	if (d != NULL) {
-		strftime(datebuff, 16, cfg.tformat, d);
-	} else {
-		datebuff[0] = '\0';
-	}
-	snprintf(daytemp, 24, "since %s", datebuff);
-	snprintf(buffer, 32, "%23s", daytemp);
+	imagestrftime(datebuff, sizeof(datebuff), cfg.tformat, d);
+	snprintf(daytemp, sizeof(daytemp), "since %s", datebuff);
+	snprintf(buffer, sizeof(buffer), "%23s", daytemp);
 	imagestring(ic, FONT_ROLE_BODY, x - 8 * ic->fontctx.cw, y + (5 * ic->lineheight) + 10 + imageextrapx(ic, 4), buffer, ic->ctext);
 }
 
@@ -749,7 +741,7 @@ void drawsummary_digest(IMAGECONTENT *ic, const int x, const int y, const char *
 	int textx, texty, offset = 0, bodyoff, body_left, col_right, title_x, title_y;
 	int donut_x, donut_y, donut_size, donut_hole, y_tx, y_eq, rate_x;
 	double rxp, txp, mod;
-	char buffer[512], datebuff[16], daytemp[32], ratebuf[64];
+	char buffer[512], datebuff[DATEBUFFLEN], daytemp[DATEBUFFLEN], ratebuf[64];
 	const char *rateptr;
 	time_t yesterday;
 	struct tm tm, *d = NULL;
@@ -810,23 +802,15 @@ void drawsummary_digest(IMAGECONTENT *ic, const int x, const int y, const char *
 	daytemp[0] = '\0';
 	if (mode[0] == 'd') {
 		d = gettm(&ic->current, &tm);
-		if (d != NULL) {
-			strftime(datebuff, 16, cfg.dformat, d);
-		} else {
-			datebuff[0] = '\0';
-		}
+		imagestrftime(datebuff, sizeof(datebuff), cfg.dformat, d);
 		d = gettm(&data_current->timestamp, &tm);
-		if (d != NULL) {
-			strftime(daytemp, 16, cfg.dformat, d);
-		}
+		imagestrftime(daytemp, sizeof(daytemp), cfg.dformat, d);
 		if (strcmp(datebuff, daytemp) == 0) {
-			strncpy_nt(daytemp, "today", 32);
+			strncpy_nt(daytemp, "today", sizeof(daytemp));
 		}
 	} else if (mode[0] == 'm') {
 		d = gettm(&data_current->timestamp, &tm);
-		if (d != NULL) {
-			strftime(daytemp, 16, cfg.mformat, d);
-		}
+		imagestrftime(daytemp, sizeof(daytemp), cfg.mformat, d);
 	}
 
 	snprintf(buffer, 4, "rx ");
@@ -865,21 +849,21 @@ void drawsummary_digest(IMAGECONTENT *ic, const int x, const int y, const char *
 			imagestring(ic, FONT_ROLE_BODY, rate_x, texty + 5 * ic->lineheight + 10, ratebuf, ic->ctext);
 		}
 	} else {
-		char titlebuf[32];
+		char titlebuf[DATEBUFFLEN];
 
 		donut_x = textx + 50 + imageextrapx(ic, 40);
 		donut_y = texty + 45 + imageextrapx(ic, 10);
 		title_x = textx - 54 + imageextrapx(ic, ic->fontctx.cw * 3 - 4);
 		title_y = texty - 1;
 		drawdonut(ic, donut_x, donut_y, (float)rxp, (float)txp, donut_size, donut_hole);
-		snprintf(titlebuf, 32, "%*s", getpadding(12, daytemp), daytemp);
+		snprintf(titlebuf, sizeof(titlebuf), "%*s", getpadding(12, daytemp), daytemp);
 		imagestring(ic, FONT_ROLE_TITLE, title_x, title_y, titlebuf, ic->ctext);
 
 		if (cfg.summaryrate) {
 			if (mode[0] == 'd') {
-				snprintf(datebuff, 16, "%15s", gettrafficrate(data_current->rx + data_current->tx, (time_t)getperiodseconds(LT_Day, data_current->timestamp, ic->interface.updated, ic->interface.created, 1), 15));
+				snprintf(datebuff, sizeof(datebuff), "%15s", gettrafficrate(data_current->rx + data_current->tx, (time_t)getperiodseconds(LT_Day, data_current->timestamp, ic->interface.updated, ic->interface.created, 1), 15));
 			} else if (mode[0] == 'm') {
-				snprintf(datebuff, 16, "%15s", gettrafficrate(data_current->rx + data_current->tx, (time_t)getperiodseconds(LT_Month, data_current->timestamp, ic->interface.updated, ic->interface.created, 1), 15));
+				snprintf(datebuff, sizeof(datebuff), "%15s", gettrafficrate(data_current->rx + data_current->tx, (time_t)getperiodseconds(LT_Month, data_current->timestamp, ic->interface.updated, ic->interface.created, 1), 15));
 			}
 			imagestring(ic, FONT_ROLE_BODY, textx - bodyoff, texty + 4 * ic->lineheight + 10, datebuff, ic->ctext);
 		} else {
@@ -919,23 +903,15 @@ void drawsummary_digest(IMAGECONTENT *ic, const int x, const int y, const char *
 		daytemp[0] = '\0';
 		if (mode[0] == 'd') {
 			d = gettm(&yesterday, &tm);
-			if (d != NULL) {
-				strftime(datebuff, 16, cfg.dformat, d);
-			} else {
-				datebuff[0] = '\0';
-			}
+			imagestrftime(datebuff, sizeof(datebuff), cfg.dformat, d);
 			d = gettm(&data_previous->timestamp, &tm);
-			if (d != NULL) {
-				strftime(daytemp, 16, cfg.dformat, d);
-			}
+			imagestrftime(daytemp, sizeof(daytemp), cfg.dformat, d);
 			if (strcmp(datebuff, daytemp) == 0) {
-				strncpy_nt(daytemp, "yesterday", 32);
+				strncpy_nt(daytemp, "yesterday", sizeof(daytemp));
 			}
 		} else if (mode[0] == 'm') {
 			d = gettm(&data_previous->timestamp, &tm);
-			if (d != NULL) {
-				strftime(daytemp, 16, cfg.mformat, d);
-			}
+			imagestrftime(daytemp, sizeof(daytemp), cfg.mformat, d);
 		}
 
 		snprintf(buffer, 4, "rx ");
@@ -974,21 +950,21 @@ void drawsummary_digest(IMAGECONTENT *ic, const int x, const int y, const char *
 				imagestring(ic, FONT_ROLE_BODY, rate_x, y + 5 * ic->lineheight + 10, ratebuf, ic->ctext);
 			}
 		} else {
-			char titlebuf[32];
+			char titlebuf[DATEBUFFLEN];
 
 			donut_x = textx + 50 + imageextrapx(ic, 40);
 			donut_y = texty + 45 + imageextrapx(ic, 10);
 			title_x = textx - 54 + imageextrapx(ic, ic->fontctx.cw * 3 - 4);
 			title_y = texty - 1;
 			drawdonut(ic, donut_x, donut_y, (float)rxp, (float)txp, donut_size, donut_hole);
-			snprintf(titlebuf, 32, "%*s", getpadding(12, daytemp), daytemp);
+			snprintf(titlebuf, sizeof(titlebuf), "%*s", getpadding(12, daytemp), daytemp);
 			imagestring(ic, FONT_ROLE_TITLE, title_x, title_y, titlebuf, ic->ctext);
 
 			if (cfg.summaryrate) {
 				if (mode[0] == 'd') {
-					snprintf(datebuff, 16, "%15s", gettrafficrate(data_previous->rx + data_previous->tx, 86400, 15));
+					snprintf(datebuff, sizeof(datebuff), "%15s", gettrafficrate(data_previous->rx + data_previous->tx, 86400, 15));
 				} else if (mode[0] == 'm') {
-					snprintf(datebuff, 16, "%15s", gettrafficrate(data_previous->rx + data_previous->tx, dmonth(d->tm_mon) * 86400, 15));
+					snprintf(datebuff, sizeof(datebuff), "%15s", gettrafficrate(data_previous->rx + data_previous->tx, dmonth(d->tm_mon) * 86400, 15));
 				}
 				imagestring(ic, FONT_ROLE_BODY, textx - bodyoff, texty + 4 * ic->lineheight + 10, datebuff, ic->ctext);
 			} else {

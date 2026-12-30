@@ -1585,6 +1585,141 @@ START_TEST(image_outputs_do_not_crash_without_data)
 }
 END_TEST
 
+static void prepare_image_testdb(IMAGECONTENT *ic)
+{
+	int ret, i;
+
+	ret = db_open_rw(1);
+	ck_assert_int_eq(ret, 1);
+	ret = db_addinterface("something");
+	ck_assert_int_eq(ret, 1);
+
+	for (i = 1; i < 100; i++) {
+		ret = db_addtraffic_dated("something", (uint64_t)i * 1234, (uint64_t)i * 2345, (uint64_t)i * 85000);
+		ck_assert_int_eq(ret, 1);
+	}
+	ret = db_setupdated("something", (time_t)i * 85000);
+	ck_assert_int_eq(ret, 1);
+
+	ret = db_getinterfaceinfo("something", &ic->interface);
+	ck_assert_int_eq(ret, 1);
+}
+
+START_TEST(layoutinit_handles_empty_and_oversized_headerformat)
+{
+	IMAGECONTENT ic;
+
+	initimagecontent(&ic);
+	imageinit(&ic, 640, 480);
+	ic.interface.updated = time(NULL);
+
+	cfg.hformat[0] = '\0';
+	layoutinit(&ic, "empty header format", 640, 480);
+	ck_assert_ptr_ne(ic.im, NULL);
+	gdImageDestroy(ic.im);
+	ic.im = NULL;
+
+	imageinit(&ic, 640, 480);
+	/* 63-character format that expands past datestring[64] */
+	snprintf(cfg.hformat, 64, "%%c %%c %%c %%c %%c %%c %%c %%c %%c %%c %%c");
+	layoutinit(&ic, "oversized header format", 640, 480);
+	ck_assert_ptr_ne(ic.im, NULL);
+	gdImageDestroy(ic.im);
+	imagefontcleanup();
+}
+END_TEST
+
+START_TEST(image_outputs_handle_date_formats_filling_16_byte_buffers)
+{
+	IMAGECONTENT ic;
+	int ret;
+	static const int qmodes[] = {1, 2, 3, 5, 8, 9};
+
+	cfg.fontfile[0] = '\0';
+	initimagecontent(&ic);
+	prepare_image_testdb(&ic);
+
+	/* 16-byte formatted output fills historical datebuff[16]/daybuff[16] without a
+	 * terminating NUL when strftime() fails, which later strcmp/strcpy/strlen read past */
+	snprintf(cfg.dformat, 64, "0123456789ABCDEF");
+	snprintf(cfg.mformat, 64, "0123456789ABCDEF");
+	snprintf(cfg.tformat, 64, "0123456789ABCDEF");
+	snprintf(cfg.hformat, 64, "0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDE");
+
+	cfg.fiveminutehours = PERCENTILEENTRYCOUNT;
+	suppress_output();
+
+	for (int i = 0; i < (int)(sizeof(qmodes) / sizeof(qmodes[0])); i++) {
+		cfg.qmode = qmodes[i];
+		assert_drawimage_produces_image(&ic);
+	}
+
+	ret = db_close();
+	ck_assert_int_eq(ret, 1);
+	imagefontcleanup();
+}
+END_TEST
+
+START_TEST(image_outputs_handle_date_formats_longer_than_16_bytes)
+{
+	IMAGECONTENT ic;
+	int ret;
+	static const int qmodes[] = {1, 2, 3, 5, 8, 9};
+
+	cfg.fontfile[0] = '\0';
+	initimagecontent(&ic);
+	prepare_image_testdb(&ic);
+
+	/* longer than the historical 16-byte image buffers, still within DATEBUFFLEN */
+	snprintf(cfg.dformat, 64, "day:%%Y-%%m-%%d/%%H%%M%%S");
+	snprintf(cfg.mformat, 64, "mon:%%Y-%%m-%%d/%%H%%M%%S");
+	snprintf(cfg.tformat, 64, "top:%%Y-%%m-%%d/%%H%%M%%S");
+	snprintf(cfg.hformat, 64, "%%Y-%%m-%%d %%H:%%M:%%S %%z");
+
+	cfg.fiveminutehours = PERCENTILEENTRYCOUNT;
+	suppress_output();
+
+	for (int i = 0; i < (int)(sizeof(qmodes) / sizeof(qmodes[0])); i++) {
+		cfg.qmode = qmodes[i];
+		assert_drawimage_produces_image(&ic);
+	}
+
+	ret = db_close();
+	ck_assert_int_eq(ret, 1);
+	imagefontcleanup();
+}
+END_TEST
+
+START_TEST(image_outputs_handle_date_formats_exceeding_datebufflen)
+{
+	IMAGECONTENT ic;
+	int ret;
+	static const int qmodes[] = {1, 2, 3, 5, 8, 9};
+
+	cfg.fontfile[0] = '\0';
+	initimagecontent(&ic);
+	prepare_image_testdb(&ic);
+
+	/* expands past DATEBUFFLEN (64) so strftime() fails and must not leave buffers unterminated */
+	snprintf(cfg.dformat, 64, "%%c %%c %%c %%c");
+	snprintf(cfg.mformat, 64, "%%c %%c %%c %%c");
+	snprintf(cfg.tformat, 64, "%%c %%c %%c %%c");
+	snprintf(cfg.hformat, 64, "%%c %%c %%c %%c");
+
+	cfg.fiveminutehours = PERCENTILEENTRYCOUNT;
+	suppress_output();
+
+	for (int i = 0; i < (int)(sizeof(qmodes) / sizeof(qmodes[0])); i++) {
+		cfg.qmode = qmodes[i];
+		assert_drawimage_produces_image(&ic);
+	}
+
+	ret = db_close();
+	ck_assert_int_eq(ret, 1);
+	imagefontcleanup();
+}
+END_TEST
+
 START_TEST(layoutinit_showedge_pixel_color)
 {
 	IMAGECONTENT ic;
@@ -1953,6 +2088,10 @@ void add_image_tests(Suite *s)
 	tcase_add_test(tc_image, rtrimspaces_trims_trailing_spaces);
 	tcase_add_test(tc_image, image_outputs_do_not_crash);
 	tcase_add_test(tc_image, image_outputs_do_not_crash_without_data);
+	tcase_add_test(tc_image, layoutinit_handles_empty_and_oversized_headerformat);
+	tcase_add_test(tc_image, image_outputs_handle_date_formats_filling_16_byte_buffers);
+	tcase_add_test(tc_image, image_outputs_handle_date_formats_longer_than_16_bytes);
+	tcase_add_test(tc_image, image_outputs_handle_date_formats_exceeding_datebufflen);
 	tcase_add_test(tc_image, layoutinit_showedge_pixel_color);
 	tcase_add_test(tc_image, layoutinit_showheader_pixel_color);
 	tcase_add_test(tc_image, layoutinit_invert_pixel_color);

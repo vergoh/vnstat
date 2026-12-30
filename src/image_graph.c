@@ -859,7 +859,7 @@ int drawpercentile(IMAGECONTENT *ic, const int mode, const int xpos, const int y
 		imagestring(ic, FONT_ROLE_BODY, x + plot_w / 2 - 30 * ic->fontctx.cw / 2, y - height / 2 - ic->fontctx.ch, "no percentile data available", ic->ctext);
 		return 0;
 	}
-	strftime(datebuff, DATEBUFFLEN, "%Y-%m-%d", d);
+	imagestrftime(datebuff, sizeof(datebuff), "%Y-%m-%d", d);
 
 	if (!db_getdata_range(&datalist, &datainfo, ic->interface.name, "percentile", PERCENTILEENTRYCOUNT, datebuff, "") || datainfo.count == 0) {
 		imagestring(ic, FONT_ROLE_BODY, x + plot_w / 2 - 30 * ic->fontctx.cw / 2, y - height / 2 - ic->fontctx.ch, "no percentile data available", ic->ctext);
@@ -961,11 +961,7 @@ int drawpercentile(IMAGECONTENT *ic, const int mode, const int xpos, const int y
 			}
 			if (i >= prev + 24 && i % 24 == 0 && current < pdata.dataend) {
 				d = gettm(&current, &tm);
-				if (d != NULL) {
-					strftime(datebuff, DATEBUFFLEN, "%d", d);
-				} else {
-					datebuff[0] = '\0';
-				}
+				imagestrftime(datebuff, sizeof(datebuff), "%d", d);
 				if (i > 0) {
 					/* left-align thick stroke on bar edge (same as 5min hour marks) */
 					imagedrawvline(ic, px + stroke_half, y - height + 1, y, ic->cbgoffset);
@@ -986,11 +982,7 @@ int drawpercentile(IMAGECONTENT *ic, const int mode, const int xpos, const int y
 		if (i >= prev + 24 && i % 24 == 0) {
 			day_boundary = 1;
 			d = gettm(&current, &tm);
-			if (d != NULL) {
-				strftime(datebuff, DATEBUFFLEN, "%d", d);
-			} else {
-				datebuff[0] = '\0';
-			}
+			imagestrftime(datebuff, sizeof(datebuff), "%d", d);
 			if (i > 0) {
 				imagedrawvline(ic, px + stroke_half, y + 1, y + imageuipx(ic, 4), ic->ctext);
 			}

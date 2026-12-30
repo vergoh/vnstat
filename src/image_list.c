@@ -117,7 +117,7 @@ void drawlist(IMAGECONTENT *ic, const char *listname)
 	int natural_width, bar_extra = 0;
 	int32_t limit;
 	uint64_t e_rx = 0, e_tx = 0, e_secs;
-	char buffer[512], datebuff[16], daybuff[16], monthrotatenote[96];
+	char buffer[512], datebuff[DATEBUFFLEN], daybuff[DATEBUFFLEN], monthrotatenote[96];
 	char stampformat[64], titlename[16], colname[8];
 	struct tm tm, *d;
 	time_t current;
@@ -205,7 +205,7 @@ void drawlist(IMAGECONTENT *ic, const char *listname)
 		while (datalist_i != NULL) {
 			d = gettm(&datalist_i->timestamp, &tm);
 			if (d != NULL) {
-				strftime(datebuff, 16, cfg.dformat, d);
+				imagestrftime(datebuff, sizeof(datebuff), cfg.dformat, d);
 				if (strcmp(daybuff, datebuff) != 0) {
 					rowcount += 1;
 					strcpy(daybuff, datebuff);
@@ -267,11 +267,7 @@ void drawlist(IMAGECONTENT *ic, const char *listname)
 			}
 			current = time(NULL);
 			d = gettm(&current, &tm);
-			if (d != NULL) {
-				strftime(daybuff, 16, stampformat, d);
-			} else {
-				daybuff[0] = '\0';
-			}
+			imagestrftime(daybuff, sizeof(daybuff), stampformat, d);
 		} else { // everything else
 			if (cfg.ostyle > 2) {
 				if (estimateavailable && cfg.barshowsrate) {
@@ -342,7 +338,7 @@ void drawlist(IMAGECONTENT *ic, const char *listname)
 		}
 
 		if (listtype == LT_5min || listtype == LT_Hour) {
-			strftime(datebuff, 16, cfg.dformat, d);
+			imagestrftime(datebuff, sizeof(datebuff), cfg.dformat, d);
 			if (strcmp(daybuff, datebuff) != 0) {
 				/* built-in: " %s" left at textx -> 10-char dates end one cell past values,
 				 * TTF: right-align to the same edge (date_field_right + one digit) */
@@ -351,7 +347,7 @@ void drawlist(IMAGECONTENT *ic, const char *listname)
 						cols.date_field_right + imagetextwidth(ic, FONT_ROLE_BODY, "0") - imagetextwidth(ic, FONT_ROLE_BODY, datebuff),
 						texty, datebuff, ic->ctext);
 				} else {
-					snprintf(buffer, 32, " %s", datebuff);
+					snprintf(buffer, sizeof(buffer), " %s", datebuff);
 					imagestring(ic, FONT_ROLE_BODY, textx, texty, buffer, ic->ctext);
 				}
 				texty += ic->lineheight + cfg.linespaceadjust;
@@ -363,7 +359,7 @@ void drawlist(IMAGECONTENT *ic, const char *listname)
 			if (listtype == LT_Top) {
 				char rankbuf[16];
 
-				strftime(datebuff, 16, stampformat, d);
+				imagestrftime(datebuff, sizeof(datebuff), stampformat, d);
 
 				if (strcmp(datebuff, daybuff) == 0) {
 					int pad2 = imageuipx(ic, 2);
@@ -378,7 +374,7 @@ void drawlist(IMAGECONTENT *ic, const char *listname)
 				imagestring(ic, FONT_ROLE_BODY, cols.rank_center - imagetextwidth(ic, FONT_ROLE_BODY, rankbuf) / 2, texty, rankbuf, ic->ctext);
 				imagestring(ic, FONT_ROLE_BODY, cols.date_field_right - imagetextwidth(ic, FONT_ROLE_BODY, datebuff), texty, datebuff, ic->ctext);
 			} else {
-				strftime(datebuff, 16, stampformat, d);
+				imagestrftime(datebuff, sizeof(datebuff), stampformat, d);
 				imagestring(ic, FONT_ROLE_BODY, cols.date_field_right - imagetextwidth(ic, FONT_ROLE_BODY, datebuff), texty, datebuff, ic->ctext);
 			}
 
@@ -401,11 +397,11 @@ void drawlist(IMAGECONTENT *ic, const char *listname)
 			}
 		} else {
 			if (listtype == LT_Top) {
-				if (strftime(datebuff, 16, stampformat, d) <= 8) {
-					snprintf(buffer, 32, "  %2d   %*s", i, getpadding(8, datebuff), datebuff);
+				if (imagestrftime(datebuff, sizeof(datebuff), stampformat, d) <= 8) {
+					snprintf(buffer, sizeof(buffer), "  %2d   %*s", i, getpadding(8, datebuff), datebuff);
 					strcat(buffer, "   ");
 				} else {
-					snprintf(buffer, 32, "  %2d  %-*s ", i, getpadding(11, datebuff), datebuff);
+					snprintf(buffer, sizeof(buffer), "  %2d  %-*s ", i, getpadding(11, datebuff), datebuff);
 				}
 				if (strcmp(datebuff, daybuff) == 0) {
 					int pad2 = imageuipx(ic, 2);
@@ -417,11 +413,11 @@ void drawlist(IMAGECONTENT *ic, const char *listname)
 					}
 				}
 			} else {
-				if (strftime(datebuff, 16, stampformat, d) <= 8) {
-					snprintf(buffer, 32, "  %*s", getpadding(8, datebuff), datebuff);
+				if (imagestrftime(datebuff, sizeof(datebuff), stampformat, d) <= 8) {
+					snprintf(buffer, sizeof(buffer), "  %*s", getpadding(8, datebuff), datebuff);
 					strcat(buffer, "   ");
 				} else {
-					snprintf(buffer, 32, " %-*s ", getpadding(11, datebuff), datebuff);
+					snprintf(buffer, sizeof(buffer), " %-*s ", getpadding(11, datebuff), datebuff);
 				}
 			}
 			strncat(buffer, getvalue(datalist_i->rx, 10, RT_Normal), 32);
@@ -551,11 +547,11 @@ void drawlist(IMAGECONTENT *ic, const char *listname)
 			imagestring_value_right(ic, FONT_ROLE_BODY, cols.total_edge, texty, num, unit, ic->ctext);
 		} else {
 			if (datainfo.count < 100) {
-				snprintf(datebuff, 16, "sum of %" PRIu32 "", datainfo.count);
+				snprintf(datebuff, sizeof(datebuff), "sum of %" PRIu32 "", datainfo.count);
 			} else {
-				snprintf(datebuff, 16, "sum");
+				snprintf(datebuff, sizeof(datebuff), "sum");
 			}
-			snprintf(buffer, 32, " %9s   ", datebuff);
+			snprintf(buffer, sizeof(buffer), " %9s   ", datebuff);
 			strncat(buffer, getvalue(datainfo.sumrx, 10, RT_Normal), 32);
 			strcat(buffer, "   ");
 			strncat(buffer, getvalue(datainfo.sumtx, 10, RT_Normal), 32);

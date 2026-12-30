@@ -366,19 +366,37 @@ int image_list_bar_extra(const IMAGECONTENT *ic, const int natural_width, const 
 	return delta;
 }
 
+size_t imagestrftime(char *dest, const size_t len, const char *format, const struct tm *tm)
+{
+	size_t ret;
+
+	if (dest == NULL || len == 0) {
+		return 0;
+	}
+
+	dest[0] = '\0';
+	if (format == NULL || tm == NULL) {
+		return 0;
+	}
+
+	ret = strftime(dest, len, format, tm);
+	if (ret == 0) {
+		dest[0] = '\0';
+	}
+
+	return ret;
+}
+
 void layoutinit(IMAGECONTENT *ic, const char *title, const int width, const int height)
 {
 	struct tm tm, *d;
-	char datestring[64], buffer[512];
+	char datestring[DATEBUFFLEN], buffer[512];
 	int rect_top, rect_bottom, title_y, date_y;
 	int pad, edge_t, inset, bottom_margin;
 
 	/* get time in given format */
-	datestring[0] = '\0';
 	d = gettm(&ic->interface.updated, &tm);
-	if (d != NULL) {
-		strftime(datestring, 64, cfg.hformat, d);
-	}
+	imagestrftime(datestring, sizeof(datestring), cfg.hformat, d);
 
 	pad = imageuipx(ic, 2);
 	edge_t = imageuipx(ic, 1);

@@ -37,6 +37,9 @@
      local calendar dates in outputs, estimates and month elapsed time also
      followed the local timezone instead of UTC and MonthRotate greater than 1
      could produce a negative elapsed month time before the rotate day
+   - Image output could read uninitialized memory or copy past a date buffer
+     when HeaderFormat, DayFormat, MonthFormat or TopFormat expanded beyond
+     the defined buffer sizes
  - New
    - Add support for suffix wildcards to the interface merge syntax
    - Support aliases with optional wildcards in interface merge syntax when

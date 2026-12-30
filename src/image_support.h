@@ -22,6 +22,7 @@ int hourly_map_px(const IMAGECONTENT *ic, const int design);
 int image_list_width(const IMAGECONTENT *ic);
 int image_list_bar_extra(const IMAGECONTENT *ic, const int natural_width, const int design_bar_len);
 void layoutinit(IMAGECONTENT *ic, const char *title, const int width, const int height);
+size_t imagestrftime(char *dest, const size_t len, const char *format, const struct tm *tm);
 void hextorgb(const char *input, int *rgb);
 void modcolor(int *rgb, const int offset, const int force);
 void invertcolor(int *rgb);
