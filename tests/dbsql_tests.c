@@ -134,6 +134,53 @@ START_TEST(db_setinfo_can_not_update_nonexisting_name)
 }
 END_TEST
 
+START_TEST(db_setinfo_can_insert_when_formatted_sql_exceeds_128_bytes)
+{
+	int ret;
+	char name[41];
+	char value[46];
+
+	/* UPDATE fits in sql[128] (38+40+45=123), but INSERT is 46+40+45=131 bytes.
+	 * sqlite3_snprintf(512, sql, ...) then writes past the 128-byte stack buffer. */
+	memset(name, 'n', sizeof(name) - 1);
+	name[sizeof(name) - 1] = '\0';
+	memset(value, 'v', sizeof(value) - 1);
+	value[sizeof(value) - 1] = '\0';
+
+	ret = db_open_rw(1);
+	ck_assert_int_eq(ret, 1);
+
+	ck_assert_int_eq(db_setinfo(name, value, 1), 1);
+	ck_assert_str_eq(db_getinfo(name), value);
+
+	ret = db_close();
+	ck_assert_int_eq(ret, 1);
+}
+END_TEST
+
+START_TEST(db_setinfo_can_insert_when_quoted_sql_exceeds_128_bytes)
+{
+	int ret;
+	char name[21];
+	char value[23];
+
+	/* %q doubles each apostrophe: UPDATE is 38+40+44=122, INSERT is 46+40+44=130 */
+	memset(name, '\'', sizeof(name) - 1);
+	name[sizeof(name) - 1] = '\0';
+	memset(value, '\'', sizeof(value) - 1);
+	value[sizeof(value) - 1] = '\0';
+
+	ret = db_open_rw(1);
+	ck_assert_int_eq(ret, 1);
+
+	ck_assert_int_eq(db_setinfo(name, value, 1), 1);
+	ck_assert_str_eq(db_getinfo(name), value);
+
+	ret = db_close();
+	ck_assert_int_eq(ret, 1);
+}
+END_TEST
+
 START_TEST(db_addtraffic_with_no_traffic_does_nothing)
 {
 	suppress_output();
@@ -4918,6 +4965,44 @@ START_TEST(db_removeoldentries_can_remove_top_entries)
 }
 END_TEST
 
+START_TEST(db_removeoldentries_can_remove_top_entries_with_utc)
+{
+	int ret, d;
+	dbdatalist *datalist = NULL;
+	dbdatalistinfo datainfo;
+
+	cfg.useutc = 1;
+	cfg.topdayentries = 6;
+	cfg.dbtzmodifier[0] = '\0';
+
+	ret = db_open_rw(1);
+	ck_assert_int_eq(ret, 1);
+	ret = db_addinterface("eth0");
+	ck_assert_int_eq(ret, 1);
+
+	for (d = 5; d <= 21; d++) {
+		ret = db_addtraffic_dated("eth0", 3, 5, get_timestamp(2000, 3, d, 12, 0));
+		ck_assert_int_eq(ret, 1);
+	}
+
+	ret = db_getdata_range(&datalist, &datainfo, "eth0", "top", 0, "", "");
+	ck_assert_int_eq(ret, 1);
+	ck_assert_int_eq(datainfo.count, 17);
+	dbdatalistfree(&datalist);
+
+	ret = db_removeoldentries();
+	ck_assert_int_eq(ret, 1);
+
+	ret = db_getdata_range(&datalist, &datainfo, "eth0", "top", 0, "", "");
+	ck_assert_int_eq(ret, 1);
+	ck_assert_int_eq(datainfo.count, 6);
+	dbdatalistfree(&datalist);
+
+	ret = db_close();
+	ck_assert_int_eq(ret, 1);
+}
+END_TEST
+
 START_TEST(db_removeoldentries_can_be_configured_to_not_touch_top_entries)
 {
 	int ret, d;
@@ -5000,6 +5085,8 @@ void add_dbsql_tests(Suite *s)
 	tcase_add_test(tc_dbsql, db_setinfo_can_set_infos);
 	tcase_add_test(tc_dbsql, db_setinfo_can_update_infos);
 	tcase_add_test(tc_dbsql, db_setinfo_can_not_update_nonexisting_name);
+	tcase_add_test(tc_dbsql, db_setinfo_can_insert_when_formatted_sql_exceeds_128_bytes);
+	tcase_add_test(tc_dbsql, db_setinfo_can_insert_when_quoted_sql_exceeds_128_bytes);
 	tcase_add_test(tc_dbsql, db_addtraffic_with_no_traffic_does_nothing);
 	tcase_add_test(tc_dbsql, db_addtraffic_can_add_traffic_and_interfaces);
 	tcase_add_test(tc_dbsql, db_addtraffic_can_add_traffic_and_interfaces_utc);
@@ -5111,6 +5198,7 @@ void add_dbsql_tests(Suite *s)
 	tcase_add_test(tc_dbsql, db_removeoldentries_can_remove_year_entries);
 	tcase_add_test(tc_dbsql, db_removeoldentries_can_be_configured_to_not_touch_year_entries);
 	tcase_add_test(tc_dbsql, db_removeoldentries_can_remove_top_entries);
+	tcase_add_test(tc_dbsql, db_removeoldentries_can_remove_top_entries_with_utc);
 	tcase_add_test(tc_dbsql, db_removeoldentries_can_be_configured_to_not_touch_top_entries);
 	suite_add_tcase(s, tc_dbsql);
 }

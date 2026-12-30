@@ -824,9 +824,9 @@ int db_setalias(const char *iface, const char *alias)
 int db_setinfo(const char *name, const char *value, const int createifnotfound)
 {
 	int rc;
-	char sql[128];
+	char sql[512];
 
-	sqlite3_snprintf(128, sql, "update info set value='%q' where name='%q'", value, name);
+	sqlite3_snprintf(512, sql, "update info set value='%q' where name='%q'", value, name);
 	rc = db_exec(sql);
 	if (!rc || (!sqlite3_changes(db) && !createifnotfound)) {
 		return 0;
@@ -1117,7 +1117,7 @@ int db_removeoldentries(void)
 			if (debug) {
 				printf("  top - %d entries to be left\n", cfg.topdayentries);
 			}
-			sqlite3_snprintf(512, sql, "delete from top where id in ( select id from top where interface=%" PRId64 " and date!=date('now'%s) order by rx+tx desc, date asc limit -1 offset %d )", dbifl_i->id, cfg.dbtzmodifier, cfg.topdayentries);
+			sqlite3_snprintf(256, sql, "delete from top where id in ( select id from top where interface=%" PRId64 " and date!=date('now'%s) order by rx+tx desc, date asc limit -1 offset %d )", dbifl_i->id, cfg.dbtzmodifier, cfg.topdayentries);
 			if (!db_exec(sql)) {
 				db_rollbacktransaction();
 				iflistfree(&dbifl);
