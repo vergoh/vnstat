@@ -4,7 +4,9 @@
 dependencies_ubuntu:
 	apt-get --no-upgrade remove nginx libgd3
 	apt-get update
-	apt-get -y --no-upgrade install libsqlite3-dev libgd-dev check
+	apt-get -y --no-upgrade install libsqlite3-dev libgd-dev check locales
+	sed -i 's/^# *de_DE.UTF-8 UTF-8/de_DE.UTF-8 UTF-8/' /etc/locale.gen
+	locale-gen --keep-existing
 
 dependencies_ubuntu_analyzer: dependencies_ubuntu
 	apt-get -y install clang-tools
