@@ -19,6 +19,23 @@ static const int image_output_qmodes[] = {
 	1, 2, 3, 4, 5, 51, 52, 7, 8, 9, 10, 130, 131, 132
 };
 
+static void begin_fp_divzero_check(void)
+{
+	feclearexcept(FE_ALL_EXCEPT);
+	/* feenableexcept() is a glibc extension */
+#if defined(__GLIBC__)
+	feenableexcept(FE_DIVBYZERO | FE_INVALID);
+#endif
+}
+
+static void end_fp_divzero_check(void)
+{
+	ck_assert_int_eq(fetestexcept(FE_DIVBYZERO | FE_INVALID), 0);
+#if defined(__GLIBC__)
+	fedisableexcept(FE_DIVBYZERO | FE_INVALID);
+#endif
+}
+
 static void assert_drawimage_produces_image(IMAGECONTENT *ic)
 {
 	drawimage(ic);
@@ -1546,12 +1563,10 @@ START_TEST(imagestring_and_draw_helpers_smoke)
 	ck_assert_int_eq(gdImageGetPixel(ic.im, 12, 35), ic.clinel);
 
 	suppress_output();
-	feclearexcept(FE_ALL_EXCEPT);
-	feenableexcept(FE_DIVBYZERO | FE_INVALID);
+	begin_fp_divzero_check();
 	imagedrawdashedhline(&ic, 5, 50, 36, ic.clinel);
 	imagedrawdashedhline(&ic, 50, 5, 37, ic.clinel);
-	ck_assert_int_eq(fetestexcept(FE_DIVBYZERO | FE_INVALID), 0);
-	fedisableexcept(FE_DIVBYZERO | FE_INVALID);
+	end_fp_divzero_check();
 
 	drawpercentilelegend(&ic, 10, 45, 0, 1000);
 
@@ -2215,14 +2230,11 @@ START_TEST(drawpercentile_handles_zero_traffic_without_dividing_by_zero)
 	layoutinit(&ic, " / 95th percentile", 900, 320);
 
 	suppress_output();
-	feclearexcept(FE_ALL_EXCEPT);
-	feenableexcept(FE_DIVBYZERO | FE_INVALID);
+	begin_fp_divzero_check();
 
 	ret = drawpercentile(&ic, 2, graph_xpos_margin(&ic), 290, 232, &percentile);
 	ck_assert_int_eq(ret, 1);
-	ck_assert_int_eq(fetestexcept(FE_DIVBYZERO | FE_INVALID), 0);
-
-	fedisableexcept(FE_DIVBYZERO | FE_INVALID);
+	end_fp_divzero_check();
 	gdImageDestroy(ic.im);
 	imagefontcleanup();
 	ret = db_close();
@@ -2324,13 +2336,10 @@ static int draw_fiveminutes_without_fp_error(IMAGECONTENT *ic, const int israte)
 	int ret;
 
 	suppress_output();
-	feclearexcept(FE_ALL_EXCEPT);
-	feenableexcept(FE_DIVBYZERO | FE_INVALID);
+	begin_fp_divzero_check();
 
 	ret = drawfiveminutes(ic, graph_xpos_margin(ic), 290, israte, 12, 232, 2);
-	ck_assert_int_eq(fetestexcept(FE_DIVBYZERO | FE_INVALID), 0);
-
-	fedisableexcept(FE_DIVBYZERO | FE_INVALID);
+	end_fp_divzero_check();
 	return ret;
 }
 
