@@ -2,9 +2,7 @@
 #define VNSTAT_TESTS_H
 
 #include <check.h>
-#include <inttypes.h>
 #include <stdint.h>
-#include <string.h>
 
 extern int output_suppressed;
 
@@ -53,6 +51,10 @@ uint64_t get_timestamp(const int year, const int month, const int day, const int
 /* Check 0.9.8 evaluates assertion macro arguments twice, which breaks
  * expressions with side effects such as waitpid(), sqlite3_step() and
  * functions that append to an output list. Evaluate each argument once. */
+#if !defined(CHECK_MAJOR_VERSION) || (CHECK_MAJOR_VERSION == 0 && (CHECK_MINOR_VERSION < 9 || (CHECK_MINOR_VERSION == 9 && CHECK_MICRO_VERSION < 9)))
+#include <inttypes.h>
+#include <string.h>
+
 #ifdef _ck_assert_int
 #undef _ck_assert_int
 #endif
@@ -72,26 +74,6 @@ uint64_t get_timestamp(const int year, const int month, const int day, const int
 #endif
 #define ck_assert_int_ne(X, Y) _ck_assert_int(X, !=, Y)
 
-#ifdef ck_assert_int_ge
-#undef ck_assert_int_ge
-#endif
-#define ck_assert_int_ge(X, Y) _ck_assert_int(X, >=, Y)
-
-#ifdef ck_assert_int_gt
-#undef ck_assert_int_gt
-#endif
-#define ck_assert_int_gt(X, Y) _ck_assert_int(X, >, Y)
-
-#ifdef ck_assert_int_le
-#undef ck_assert_int_le
-#endif
-#define ck_assert_int_le(X, Y) _ck_assert_int(X, <=, Y)
-
-#ifdef ck_assert_int_lt
-#undef ck_assert_int_lt
-#endif
-#define ck_assert_int_lt(X, Y) _ck_assert_int(X, <, Y)
-
 #ifdef ck_assert_str_eq
 #undef ck_assert_str_eq
 #endif
@@ -109,6 +91,24 @@ uint64_t get_timestamp(const int year, const int month, const int day, const int
 	const char *_ck_y = (Y); \
 	ck_assert_msg(strcmp(_ck_x, _ck_y) != 0, "Assertion '%s != %s' failed: %s==\"%s\", %s==\"%s\"", #X, #Y, #X, _ck_x, #Y, _ck_y); \
 } while (0)
+#endif
+
+/* for compatibility with older check framework versions */
+#ifndef ck_assert_int_ge
+#define ck_assert_int_ge(X, Y) _ck_assert_int(X, >=, Y)
+#endif
+
+#ifndef ck_assert_int_gt
+#define ck_assert_int_gt(X, Y) _ck_assert_int(X, >, Y)
+#endif
+
+#ifndef ck_assert_int_le
+#define ck_assert_int_le(X, Y) _ck_assert_int(X, <=, Y)
+#endif
+
+#ifndef ck_assert_int_lt
+#define ck_assert_int_lt(X, Y) _ck_assert_int(X, <, Y)
+#endif
 
 #ifndef _ck_assert_ptr
 #define _ck_assert_ptr(X, OP, Y) do { \

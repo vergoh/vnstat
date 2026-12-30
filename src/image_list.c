@@ -356,6 +356,8 @@ void drawlist(IMAGECONTENT *ic, const char *listname)
 		}
 
 		if (ic->fontctx.mode == FONT_TTF) {
+			char num[64], unit[16];
+
 			if (listtype == LT_Top) {
 				char rankbuf[16];
 
@@ -377,8 +379,6 @@ void drawlist(IMAGECONTENT *ic, const char *listname)
 				imagestrftime(datebuff, sizeof(datebuff), stampformat, d);
 				imagestring(ic, FONT_ROLE_BODY, cols.date_field_right - imagetextwidth(ic, FONT_ROLE_BODY, datebuff), texty, datebuff, ic->ctext);
 			}
-
-			char num[64], unit[16];
 
 			getvalueparts(datalist_i->rx, RT_Normal, num, sizeof(num), unit, sizeof(unit), NULL);
 			imagestring_value_right(ic, FONT_ROLE_BODY, cols.rx_edge, texty, num, unit, ic->ctext);

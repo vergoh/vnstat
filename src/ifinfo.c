@@ -285,7 +285,7 @@ int readproc(const char *iface)
 {
 	FILE *fp;
 	char procline[512], parsediface[MAXIFLEN];
-	uint64_t rx, tx, rxp, txp;
+	uint64_t rx = 0, tx = 0, rxp = 0, txp = 0;
 	int check;
 
 	if ((fp = fopen(PROCNETDEV, "r")) == NULL) {
