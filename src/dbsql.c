@@ -500,8 +500,15 @@ uint64_t db_getinterfacecountbyname(const char *iface)
 	if (sqlite3_column_count(sqlstmt) != 1) {
 		return 0;
 	}
-	if (sqlite3_step(sqlstmt) == SQLITE_ROW) {
+	rc = sqlite3_step(sqlstmt);
+	if (rc == SQLITE_ROW) {
 		result = (uint64_t)sqlite3_column_int64(sqlstmt, 0);
+	} else {
+		db_errcode = rc;
+		snprintf(errorstring, 1024, "Failed to get interface count from database (%d): %s", rc, sqlite3_errmsg(db));
+		printe(PT_Error);
+		sqlite3_finalize(sqlstmt);
+		return 0;
 	}
 	sqlite3_finalize(sqlstmt);
 
@@ -776,32 +783,38 @@ int db_getinterfaceinfo(const char *iface, interfaceinfo *info)
 	rc = sqlite3_prepare_v2(db, sql, -1, &sqlstmt, NULL);
 	if (rc != SQLITE_OK) {
 		db_errcode = rc;
-		snprintf(errorstring, 1024, "Failed to get interface information from database (%d): %s", rc, sqlite3_errmsg(db));
+		snprintf(errorstring, 1024, "Failed to get interface information from database (prepare:%d): %s", rc, sqlite3_errmsg(db));
 		printe(PT_Error);
 		return 0;
 	}
 	if (sqlite3_column_count(sqlstmt) != 9) {
 		return 0;
 	}
-	if (sqlite3_step(sqlstmt) == SQLITE_ROW) {
-		if (sqlite3_column_text(sqlstmt, 0) != NULL) {
-			strncpy_nt(info->name, (const char *)sqlite3_column_text(sqlstmt, 0), MAXIFPARAMLEN);
-		} else {
-			info->name[0] = '\0';
-		}
-		if (sqlite3_column_text(sqlstmt, 1) != NULL) {
-			strncpy_nt(info->alias, (const char *)sqlite3_column_text(sqlstmt, 1), 32);
-		} else {
-			info->alias[0] = '\0';
-		}
-		info->active = sqlite3_column_int(sqlstmt, 2);
-		info->created = (time_t)sqlite3_column_int64(sqlstmt, 3);
-		info->updated = (time_t)sqlite3_column_int64(sqlstmt, 4);
-		info->rxcounter = (uint64_t)sqlite3_column_int64(sqlstmt, 5);
-		info->txcounter = (uint64_t)sqlite3_column_int64(sqlstmt, 6);
-		info->rxtotal = (uint64_t)sqlite3_column_int64(sqlstmt, 7);
-		info->txtotal = (uint64_t)sqlite3_column_int64(sqlstmt, 8);
+	rc = sqlite3_step(sqlstmt);
+	if (rc != SQLITE_ROW) {
+		db_errcode = rc;
+		snprintf(errorstring, 1024, "Failed to get interface information from database (step:%d): %s", rc, sqlite3_errmsg(db));
+		printe(PT_Error);
+		sqlite3_finalize(sqlstmt);
+		return 0;
 	}
+	if (sqlite3_column_text(sqlstmt, 0) != NULL) {
+		strncpy_nt(info->name, (const char *)sqlite3_column_text(sqlstmt, 0), MAXIFPARAMLEN);
+	} else {
+		info->name[0] = '\0';
+	}
+	if (sqlite3_column_text(sqlstmt, 1) != NULL) {
+		strncpy_nt(info->alias, (const char *)sqlite3_column_text(sqlstmt, 1), 32);
+	} else {
+		info->alias[0] = '\0';
+	}
+	info->active = sqlite3_column_int(sqlstmt, 2);
+	info->created = (time_t)sqlite3_column_int64(sqlstmt, 3);
+	info->updated = (time_t)sqlite3_column_int64(sqlstmt, 4);
+	info->rxcounter = (uint64_t)sqlite3_column_int64(sqlstmt, 5);
+	info->txcounter = (uint64_t)sqlite3_column_int64(sqlstmt, 6);
+	info->rxtotal = (uint64_t)sqlite3_column_int64(sqlstmt, 7);
+	info->txtotal = (uint64_t)sqlite3_column_int64(sqlstmt, 8);
 	sqlite3_finalize(sqlstmt);
 
 	return 1;

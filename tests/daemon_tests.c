@@ -1911,6 +1911,149 @@ START_TEST(flushcachetodisk_keeps_flushing_after_removing_empty_interface)
 }
 END_TEST
 
+START_TEST(flushcachetodisk_does_not_remove_interface_when_info_query_fails)
+{
+	int ret;
+	DSTATE s;
+
+	initdstate(&s);
+	disable_logprints();
+	ck_assert_int_eq(remove_directory(TESTDIR), 1);
+	ck_assert_int_eq(clean_testdbdir(), 1);
+	strncpy_nt(cfg.dbdir, TESTDBDIR, 512);
+
+	ret = db_open_rw(1);
+	ck_assert_int_eq(ret, 1);
+	ret = db_addtraffic("ethkeep", 1234, 5678);
+	ck_assert_int_eq(ret, 1);
+	ret = db_setactive("ethkeep", 0);
+	ck_assert_int_eq(ret, 1);
+
+	ret = datacache_add(&s.dcache, "ethkeep", 0);
+	ck_assert_int_eq(ret, 1);
+	s.dcache->active = 0;
+	s.dcache->currx = 0;
+	s.dcache->curtx = 0;
+	s.noremove = 0;
+
+	/* Force db_getinterfaceinfo() to fail while the interface row still exists. */
+	ret = db_exec("ALTER TABLE interface RENAME COLUMN rxtotal TO rxtotal_hidden");
+	ck_assert_int_eq(ret, 1);
+
+	flushcachetodisk(&s);
+
+	/* A failed lookup must be treated as a database error, not as an empty interface. */
+	ck_assert_int_eq(db_getinterfacecountbyname("ethkeep"), 1);
+
+	ret = db_close();
+	ck_assert_int_eq(ret, 1);
+
+	datacache_clear(&s.dcache);
+}
+END_TEST
+
+START_TEST(cleanremovedinterfaces_does_not_drop_cache_when_count_query_fails)
+{
+	int ret;
+	DSTATE s;
+	sqlite3 *locker = NULL;
+
+	initdstate(&s);
+	disable_logprints();
+	ck_assert_int_eq(remove_directory(TESTDIR), 1);
+	ck_assert_int_eq(clean_testdbdir(), 1);
+	snprintf(cfg.dbfile, 530, "%s/%s", TESTDBDIR, DATABASEFILE);
+
+	ret = db_open_rw(1);
+	ck_assert_int_eq(ret, 1);
+	ret = db_addinterface("ethkeep");
+	ck_assert_int_eq(ret, 1);
+
+	ret = datacache_add(&s.dcache, "ethkeep", 0);
+	ck_assert_int_eq(ret, 1);
+	ret = xferlog_add(&s.dcache->log, 1700000000, 11, 22);
+	ck_assert_int_eq(ret, 1);
+	s.dbifcount = 1;
+
+	ck_assert_int_eq(sqlite3_open(cfg.dbfile, &locker), SQLITE_OK);
+	ck_assert_int_eq(sqlite3_exec(locker, "BEGIN EXCLUSIVE", NULL, NULL, NULL), SQLITE_OK);
+	sqlite3_busy_timeout(db, 0);
+
+	cleanremovedinterfaces(&s);
+
+	ck_assert_int_eq(datacache_count(&s.dcache), 1);
+	ck_assert_int_eq(s.dbifcount, 1);
+	ck_assert_ptr_ne(s.dcache, NULL);
+	ck_assert_str_eq(s.dcache->interface, "ethkeep");
+	ck_assert_ptr_ne(s.dcache->log, NULL);
+	ck_assert_int_eq(s.dcache->log->rx, 11);
+	ck_assert_int_eq(s.dcache->log->tx, 22);
+
+	ck_assert_int_eq(sqlite3_exec(locker, "ROLLBACK", NULL, NULL, NULL), SQLITE_OK);
+	ck_assert_int_eq(sqlite3_close(locker), SQLITE_OK);
+
+	ret = db_close();
+	ck_assert_int_eq(ret, 1);
+
+	datacache_clear(&s.dcache);
+}
+END_TEST
+
+START_TEST(processdatacache_does_not_drop_cache_when_save_queries_fail)
+{
+	int ret;
+	DSTATE s;
+	sqlite3 *locker = NULL;
+
+	initdstate(&s);
+	disable_logprints();
+	ck_assert_int_eq(remove_directory(TESTDIR), 1);
+	ck_assert_int_eq(clean_testdbdir(), 1);
+	snprintf(cfg.dbfile, 530, "%s/%s", TESTDBDIR, DATABASEFILE);
+
+	ret = db_open_rw(1);
+	ck_assert_int_eq(ret, 1);
+	ret = db_addtraffic("ethkeep", 50, 60);
+	ck_assert_int_eq(ret, 1);
+
+	ret = datacache_add(&s.dcache, "ethkeep", 0);
+	ck_assert_int_eq(ret, 1);
+	s.dcache->filled = 1;
+	s.dcache->active = 0;
+	s.dcache->currx = 100;
+	s.dcache->curtx = 200;
+	s.dcache->updated = 1700000000;
+	ret = xferlog_add(&s.dcache->log, 1700000000, 33, 44);
+	ck_assert_int_eq(ret, 1);
+	s.dbifcount = 1;
+	s.dodbsave = 1;
+	s.cleanuphour = getcurrenthour();
+	cfg.rescanonsave = 1;
+
+	ck_assert_int_eq(sqlite3_open(cfg.dbfile, &locker), SQLITE_OK);
+	ck_assert_int_eq(sqlite3_exec(locker, "BEGIN EXCLUSIVE", NULL, NULL, NULL), SQLITE_OK);
+	sqlite3_busy_timeout(db, 0);
+
+	processdatacache(&s);
+
+	ck_assert_int_eq(datacache_count(&s.dcache), 1);
+	ck_assert_int_eq(s.dbifcount, 1);
+	ck_assert_ptr_ne(s.dcache, NULL);
+	ck_assert_str_eq(s.dcache->interface, "ethkeep");
+	ck_assert_ptr_ne(s.dcache->log, NULL);
+	ck_assert_int_eq(s.dcache->log->rx, 33);
+	ck_assert_int_eq(s.dcache->log->tx, 44);
+
+	ck_assert_int_eq(sqlite3_exec(locker, "ROLLBACK", NULL, NULL, NULL), SQLITE_OK);
+	ck_assert_int_eq(sqlite3_close(locker), SQLITE_OK);
+
+	ret = db_close();
+	ck_assert_int_eq(ret, 1);
+
+	datacache_clear(&s.dcache);
+}
+END_TEST
+
 void add_daemon_tests(Suite *s)
 {
 	TCase *tc_daemon = tcase_create("Daemon");
@@ -1969,6 +2112,9 @@ void add_daemon_tests(Suite *s)
 	tcase_add_exit_test(tc_daemon, handledatabaseerror_exits_if_limit_is_exceeded, 1);
 	tcase_add_test(tc_daemon, cleanremovedinterfaces_allows_interfaces_to_be_removed);
 	tcase_add_test(tc_daemon, flushcachetodisk_keeps_flushing_after_removing_empty_interface);
+	tcase_add_exit_test(tc_daemon, flushcachetodisk_does_not_remove_interface_when_info_query_fails, 1);
+	tcase_add_test(tc_daemon, cleanremovedinterfaces_does_not_drop_cache_when_count_query_fails);
+	tcase_add_test(tc_daemon, processdatacache_does_not_drop_cache_when_save_queries_fail);
 	tcase_add_test(tc_daemon, processifinfo_syncs_when_needed);
 	tcase_add_test(tc_daemon, processifinfo_skips_update_if_timestamps_make_no_sense);
 	tcase_add_exit_test(tc_daemon, processifinfo_exits_if_timestamps_really_make_no_sense, 1);

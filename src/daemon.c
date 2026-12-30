@@ -541,13 +541,15 @@ void processdatacache(DSTATE *s)
 
 	if (s->dodbsave) {
 		flushcachetodisk(s);
-		cleanremovedinterfaces(s);
-		if (s->cleanuphour != getcurrenthour()) {
-			db_removeoldentries();
-			s->cleanuphour = getcurrenthour();
-		}
-		if (cfg.rescanonsave) {
-			rescandatabaseforinterfaces(s);
+		if (!db_errcode) {
+			cleanremovedinterfaces(s);
+			if (!db_errcode && s->cleanuphour != getcurrenthour()) {
+				db_removeoldentries();
+				s->cleanuphour = getcurrenthour();
+			}
+			if (!db_errcode && cfg.rescanonsave) {
+				rescandatabaseforinterfaces(s);
+			}
 		}
 		s->dodbsave = 0;
 	}
@@ -709,7 +711,11 @@ void flushcachetodisk(DSTATE *s)
 			/* throw away if interface hasn't seen any data and is disabled */
 			if (!iterator->currx && !iterator->curtx) {
 				ret = db_getinterfaceinfo(iterator->interface, &ifaceinfo);
-				if (!ret || (!ifaceinfo.rxtotal && !ifaceinfo.txtotal)) {
+				if (!ret) {
+					handledatabaseerror(s);
+					break;
+				}
+				if (!ifaceinfo.rxtotal && !ifaceinfo.txtotal) {
 					snprintf(errorstring, 1024, "Removing interface \"%s\" from database as it is disabled and has seen no data.", iterator->interface);
 					printe(PT_Info);
 					if (!db_removeinterface(iterator->interface)) {
@@ -791,6 +797,14 @@ void cleanremovedinterfaces(DSTATE *s)
 
 	while (iterator != NULL) {
 		if (!db_getinterfacecountbyname(iterator->interface)) {
+			if (db_errcode) {
+				handledatabaseerror(s);
+				if (dbifl != NULL) {
+					iflistfree(&dbifl);
+				}
+				timeused_debug(__func__, 0);
+				return;
+			}
 			iflistadd(&dbifl, iterator->interface, 0, 0);
 		}
 		iterator = iterator->next;

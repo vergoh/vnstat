@@ -3074,6 +3074,67 @@ START_TEST(db_getinterfaceinfo_can_handle_invalid_input)
 }
 END_TEST
 
+START_TEST(db_getinterfaceinfo_returns_error_when_query_step_fails)
+{
+	int ret;
+	interfaceinfo info;
+
+	suppress_output();
+
+	ret = db_open_rw(1);
+	ck_assert_int_eq(ret, 1);
+	ret = db_addtraffic("eth0", 100, 200);
+	ck_assert_int_eq(ret, 1);
+
+	ret = db_exec("PRAGMA foreign_keys = OFF");
+	ck_assert_int_eq(ret, 1);
+	ret = db_exec("ALTER TABLE interface RENAME TO interface_real");
+	ck_assert_int_eq(ret, 1);
+	ret = db_exec("CREATE VIEW interface AS SELECT id, name, alias, active, created, updated, rxcounter, txcounter, abs(-9223372036854775808) AS rxtotal, txtotal FROM interface_real");
+	ck_assert_int_eq(ret, 1);
+
+	memset(&info, 0, sizeof(info));
+	db_errcode = 0;
+	ret = db_getinterfaceinfo("eth0", &info);
+	ck_assert_int_eq(ret, 0);
+	ck_assert_int_ne(db_errcode, 0);
+	ck_assert_int_eq(info.rxtotal, 0);
+	ck_assert_int_eq(info.txtotal, 0);
+
+	ret = db_close();
+	ck_assert_int_eq(ret, 1);
+}
+END_TEST
+
+START_TEST(db_getinterfacecountbyname_returns_error_when_query_step_fails)
+{
+	int ret;
+	uint64_t count;
+
+	suppress_output();
+
+	ret = db_open_rw(1);
+	ck_assert_int_eq(ret, 1);
+	ret = db_addinterface("eth0");
+	ck_assert_int_eq(ret, 1);
+
+	ret = db_exec("PRAGMA foreign_keys = OFF");
+	ck_assert_int_eq(ret, 1);
+	ret = db_exec("ALTER TABLE interface RENAME TO interface_real");
+	ck_assert_int_eq(ret, 1);
+	ret = db_exec("CREATE VIEW interface AS SELECT id, name, alias, active, created, updated, rxcounter, txcounter, rxtotal, txtotal FROM interface_real WHERE abs(-9223372036854775808)");
+	ck_assert_int_eq(ret, 1);
+
+	db_errcode = 0;
+	count = db_getinterfacecountbyname("eth0");
+	ck_assert_int_eq(count, 0);
+	ck_assert_int_ne(db_errcode, 0);
+
+	ret = db_close();
+	ck_assert_int_eq(ret, 1);
+}
+END_TEST
+
 START_TEST(db_interface_merge_can_use_suffix_wildcards)
 {
 	int ret;
@@ -5171,6 +5232,8 @@ void add_dbsql_tests(Suite *s)
 	tcase_add_test(tc_dbsql, db_interface_merge_can_use_aliases);
 	tcase_add_test(tc_dbsql, db_getinterfaceinfo_can_handle_interface_merges_with_long_name);
 	tcase_add_test(tc_dbsql, db_getinterfaceinfo_can_handle_invalid_input);
+	tcase_add_test(tc_dbsql, db_getinterfaceinfo_returns_error_when_query_step_fails);
+	tcase_add_test(tc_dbsql, db_getinterfacecountbyname_returns_error_when_query_step_fails);
 	tcase_add_test(tc_dbsql, getqueryinterfacecount_can_count);
 	tcase_add_test(tc_dbsql, getqueryinterfacecount_can_reject_query_due_to_some_characters);
 	tcase_add_test(tc_dbsql, top_list_returns_items_in_correct_order);
