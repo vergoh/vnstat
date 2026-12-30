@@ -1060,6 +1060,7 @@ void interfacechangecheck(DSTATE *s)
 			iterator->active = 1;
 			iterator->currx = 0;
 			iterator->curtx = 0;
+			iterator->syncneeded = 1;
 			if (cfg.savestatus) {
 				s->forcesave = 1;
 			}

@@ -21,6 +21,8 @@
      hex digits or image creation failed
    - Daemon could permanently delete an interface from the database or drop
      cached traffic if a transient database error occurred while saving
+   - Daemon could record the current cumulative traffic counters as new traffic
+     when a monitored interface disappeared and later reappeared
  - New
    - Add support for suffix wildcards to the interface merge syntax
    - Support aliases with optional wildcards in interface merge syntax when

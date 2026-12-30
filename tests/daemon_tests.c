@@ -774,6 +774,90 @@ START_TEST(interfacechangecheck_with_filled_cache)
 }
 END_TEST
 
+START_TEST(interfacechangecheck_sets_syncneeded_when_interface_reenabled)
+{
+	int ret;
+	DSTATE s;
+
+	initdstate(&s);
+	disable_logprints();
+	ck_assert_int_eq(remove_directory(TESTDIR), 1);
+
+	ret = datacache_add(&s.dcache, "ethflap", 0);
+	ck_assert_int_eq(ret, 1);
+	s.dcache->filled = 1;
+	s.dcache->active = 1;
+	s.dcache->syncneeded = 0;
+	s.dcache->currx = 1000000000;
+	s.dcache->curtx = 1000000000;
+
+	fake_proc_net_dev("w", "ethkeep", 1, 2, 3, 4);
+	fake_proc_net_dev("a", "ethflap", 1000000000, 1000000000, 3, 4);
+	interfacechangecheck(&s);
+	ck_assert_int_eq(s.dcache->active, 1);
+	ck_assert_int_eq(s.dcache->syncneeded, 0);
+
+	fake_proc_net_dev("w", "ethkeep", 1, 2, 3, 4);
+	interfacechangecheck(&s);
+	ck_assert_int_eq(s.dcache->active, 0);
+	ck_assert_int_eq(s.dcache->currx, 0);
+	ck_assert_int_eq(s.dcache->curtx, 0);
+
+	fake_proc_net_dev("w", "ethkeep", 1, 2, 3, 4);
+	fake_proc_net_dev("a", "ethflap", 1000000100, 1000000200, 3, 4);
+	interfacechangecheck(&s);
+	ck_assert_int_eq(s.dcache->active, 1);
+	ck_assert_int_eq(s.dcache->syncneeded, 1);
+
+	datacache_clear(&s.dcache);
+}
+END_TEST
+
+START_TEST(interfacechangecheck_does_not_record_cumulative_traffic_after_flap)
+{
+	int ret;
+	DSTATE s;
+	time_t now;
+
+	initdstate(&s);
+	disable_logprints();
+	ck_assert_int_eq(remove_directory(TESTDIR), 1);
+	cfg.maxbw = 0;
+
+	ret = datacache_add(&s.dcache, "ethflap", 0);
+	ck_assert_int_eq(ret, 1);
+	now = time(NULL);
+	s.dcache->filled = 1;
+	s.dcache->active = 1;
+	s.dcache->syncneeded = 0;
+	s.dcache->currx = 1000000000;
+	s.dcache->curtx = 1000000000;
+	s.dcache->updated = now - 30;
+
+	fake_proc_net_dev("w", "ethkeep", 1, 2, 3, 4);
+	fake_proc_net_dev("a", "ethflap", 1000000000, 1000000000, 3, 4);
+	interfacechangecheck(&s);
+
+	fake_proc_net_dev("w", "ethkeep", 1, 2, 3, 4);
+	interfacechangecheck(&s);
+	ck_assert_int_eq(s.dcache->active, 0);
+
+	fake_proc_net_dev("w", "ethkeep", 1, 2, 3, 4);
+	fake_proc_net_dev("a", "ethflap", 1000000100, 1000000200, 3, 4);
+	interfacechangecheck(&s);
+	ck_assert_int_eq(s.dcache->active, 1);
+
+	ck_assert_int_eq(getifinfo("ethflap"), 1);
+	ret = processifinfo(&s, &s.dcache);
+	ck_assert_int_eq(ret, 1);
+	ck_assert_ptr_eq(s.dcache->log, NULL);
+	ck_assert_int_eq(s.dcache->currx, 1000000100);
+	ck_assert_int_eq(s.dcache->curtx, 1000000200);
+
+	datacache_clear(&s.dcache);
+}
+END_TEST
+
 START_TEST(simplehash_with_empty_strings)
 {
 	ck_assert_int_eq(simplehash(NULL, 10), 0);
@@ -2094,6 +2178,8 @@ void add_daemon_tests(Suite *s)
 	tcase_add_test(tc_daemon, interfacechangecheck_with_empty_cache);
 	tcase_add_test(tc_daemon, interfacechangecheck_with_no_changes_in_iflist);
 	tcase_add_test(tc_daemon, interfacechangecheck_with_filled_cache);
+	tcase_add_test(tc_daemon, interfacechangecheck_sets_syncneeded_when_interface_reenabled);
+	tcase_add_test(tc_daemon, interfacechangecheck_does_not_record_cumulative_traffic_after_flap);
 	tcase_add_test(tc_daemon, simplehash_with_empty_strings);
 	tcase_add_test(tc_daemon, simplehash_with_simple_strings);
 	tcase_add_test(tc_daemon, initcachevalues_does_not_init_without_database);
