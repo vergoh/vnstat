@@ -365,7 +365,7 @@ void parseargs(PARAMS *p, const int argc, char **argv)
 			}
 		} else if (strcmp(argv[currentarg], "--xml") == 0) {
 			cfg.qmode = 8;
-			if (currentarg + 1 < argc && (strlen(argv[currentarg + 1]) == 1 || ishelprequest(argv[currentarg + 1]))) {
+			if (currentarg + 1 < argc && ((strlen(argv[currentarg + 1]) == 1 && !isdigit((unsigned char)argv[currentarg + 1][0])) || ishelprequest(argv[currentarg + 1]))) {
 				p->xmlmode = argv[currentarg + 1][0];
 				if (strlen(argv[currentarg + 1]) != 1 || strchr("asfhdmytp", p->xmlmode) == NULL) {
 					if (!ishelprequest(argv[currentarg + 1]))
@@ -397,7 +397,7 @@ void parseargs(PARAMS *p, const int argc, char **argv)
 			}
 		} else if (strcmp(argv[currentarg], "--json") == 0) {
 			cfg.qmode = 10;
-			if (currentarg + 1 < argc && (strlen(argv[currentarg + 1]) == 1 || ishelprequest(argv[currentarg + 1]))) {
+			if (currentarg + 1 < argc && ((strlen(argv[currentarg + 1]) == 1 && !isdigit((unsigned char)argv[currentarg + 1][0])) || ishelprequest(argv[currentarg + 1]))) {
 				p->jsonmode = argv[currentarg + 1][0];
 				if (strlen(argv[currentarg + 1]) != 1 || strchr("asfhdmytp", p->jsonmode) == NULL) {
 					if (!ishelprequest(argv[currentarg + 1]))

@@ -312,6 +312,38 @@ START_TEST(vnstat_parseargs_xml_with_mode_and_limit)
 }
 END_TEST
 
+START_TEST(vnstat_parseargs_xml_with_single_digit_limit)
+{
+	PARAMS p;
+	char *argv[] = {"vnstat", "--xml", "5", NULL};
+	int argc = sizeof(argv) / sizeof(char *) - 1;
+
+	cfg.qmode = 0;
+	initparams(&p);
+	suppress_output();
+	parseargs(&p, argc, argv);
+	ck_assert_int_eq(cfg.qmode, 8);
+	ck_assert_int_eq(p.xmlmode, 'a');
+	ck_assert_int_eq(cfg.listjsonxml, 5);
+}
+END_TEST
+
+START_TEST(vnstat_parseargs_xml_with_zero_limit)
+{
+	PARAMS p;
+	char *argv[] = {"vnstat", "--xml", "0", NULL};
+	int argc = sizeof(argv) / sizeof(char *) - 1;
+
+	cfg.qmode = 0;
+	initparams(&p);
+	suppress_output();
+	parseargs(&p, argc, argv);
+	ck_assert_int_eq(cfg.qmode, 8);
+	ck_assert_int_eq(p.xmlmode, 'a');
+	ck_assert_int_eq(cfg.listjsonxml, 0);
+}
+END_TEST
+
 START_TEST(vnstat_parseargs_json_gives_help)
 {
 	PARAMS p;
@@ -385,6 +417,38 @@ START_TEST(vnstat_parseargs_json_with_mode_and_limit)
 	ck_assert_int_eq(cfg.qmode, 10);
 	ck_assert_int_eq(p.jsonmode, 'd');
 	ck_assert_int_eq(cfg.listjsonxml, 3);
+}
+END_TEST
+
+START_TEST(vnstat_parseargs_json_with_single_digit_limit)
+{
+	PARAMS p;
+	char *argv[] = {"vnstat", "--json", "5", NULL};
+	int argc = sizeof(argv) / sizeof(char *) - 1;
+
+	cfg.qmode = 0;
+	initparams(&p);
+	suppress_output();
+	parseargs(&p, argc, argv);
+	ck_assert_int_eq(cfg.qmode, 10);
+	ck_assert_int_eq(p.jsonmode, 'a');
+	ck_assert_int_eq(cfg.listjsonxml, 5);
+}
+END_TEST
+
+START_TEST(vnstat_parseargs_json_with_zero_limit)
+{
+	PARAMS p;
+	char *argv[] = {"vnstat", "--json", "0", NULL};
+	int argc = sizeof(argv) / sizeof(char *) - 1;
+
+	cfg.qmode = 0;
+	initparams(&p);
+	suppress_output();
+	parseargs(&p, argc, argv);
+	ck_assert_int_eq(cfg.qmode, 10);
+	ck_assert_int_eq(p.jsonmode, 'a');
+	ck_assert_int_eq(cfg.listjsonxml, 0);
 }
 END_TEST
 
@@ -1086,11 +1150,15 @@ void add_parseargs_tests(Suite *s)
 	tcase_add_test(tc_pa, vnstat_parseargs_xml_with_mode);
 	tcase_add_test(tc_pa, vnstat_parseargs_xml_with_limit);
 	tcase_add_test(tc_pa, vnstat_parseargs_xml_with_mode_and_limit);
+	tcase_add_test(tc_pa, vnstat_parseargs_xml_with_single_digit_limit);
+	tcase_add_test(tc_pa, vnstat_parseargs_xml_with_zero_limit);
 	tcase_add_exit_test(tc_pa, vnstat_parseargs_json_gives_help, 1);
 	tcase_add_test(tc_pa, vnstat_parseargs_json_without_extra_params);
 	tcase_add_test(tc_pa, vnstat_parseargs_json_with_mode);
 	tcase_add_test(tc_pa, vnstat_parseargs_json_with_limit);
 	tcase_add_test(tc_pa, vnstat_parseargs_json_with_mode_and_limit);
+	tcase_add_test(tc_pa, vnstat_parseargs_json_with_single_digit_limit);
+	tcase_add_test(tc_pa, vnstat_parseargs_json_with_zero_limit);
 	tcase_add_exit_test(tc_pa, vnstat_parseargs_rateunit_gives_help, 1);
 	tcase_add_exit_test(tc_pa, vnstat_parseargs_live_gives_help, 1);
 	tcase_add_exit_test(tc_pa, vnstat_parseargs_begin_gives_help, 1);
