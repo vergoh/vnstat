@@ -33,6 +33,10 @@
    - --add, --remove, --rename and --setalias accepted interface merge
      and wildcard syntax which could create a database entry that later
      queries could not find or remove
+   - UseUTC enabled on a non-UTC host shifted stored timestamps and showed
+     local calendar dates in outputs, estimates and month elapsed time also
+     followed the local timezone instead of UTC and MonthRotate greater than 1
+     could produce a negative elapsed month time before the rotate day
  - New
    - Add support for suffix wildcards to the interface merge syntax
    - Support aliases with optional wildcards in interface merge syntax when

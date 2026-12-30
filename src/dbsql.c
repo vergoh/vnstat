@@ -19,6 +19,15 @@ int db_intransaction;
 /* resolved interface id list pasted into queries that use SQLBUFLEN */
 #define MERGEDIDLISTMAX 3072
 
+/* SQLite treats stored datetime strings as UTC for unix conversion unless 'utc' is used */
+static const char *db_get_unixtime_modifier(void)
+{
+	if (cfg.useutc) {
+		return "";
+	}
+	return ", 'utc'";
+}
+
 static int queryinterfacepartisvalid(const char *part, const unsigned int len);
 static int ifacepartmatches(const char *name, const char *part, const unsigned int partlen);
 static int resolveifacemerge(const char *input, iflist **matched);
@@ -765,14 +774,14 @@ int db_getinterfaceinfo(const char *iface, interfaceinfo *info)
 		if (ifaceid == 0) {
 			return 0;
 		}
-		sqlite3_snprintf(SQLBUFLEN, sql, "select name, alias, active, strftime('%%s', created, 'utc'), strftime('%%s', updated, 'utc'), rxcounter, txcounter, rxtotal, txtotal from interface where id=%" PRId64 "", (int64_t)ifaceid);
+		sqlite3_snprintf(SQLBUFLEN, sql, "select name, alias, active, strftime('%%s', created%s), strftime('%%s', updated%s), rxcounter, txcounter, rxtotal, txtotal from interface where id=%" PRId64 "", db_get_unixtime_modifier(), db_get_unixtime_modifier(), (int64_t)ifaceid);
 	} else {
 		ifaceidin = db_getinterfaceidin(iface);
 		if (ifaceidin == NULL || strlen(ifaceidin) < 1) {
 			free(ifaceidin);
 			return 0;
 		}
-		sqlite3_snprintf(SQLBUFLEN, sql, "select '%q', NULL, max(active), max(strftime('%%s', created, 'utc')), min(strftime('%%s', updated, 'utc')), 0, 0, sum(rxtotal), sum(txtotal) from interface where id in (%s)", iface, ifaceidin);
+		sqlite3_snprintf(SQLBUFLEN, sql, "select '%q', NULL, max(active), max(strftime('%%s', created%s)), min(strftime('%%s', updated%s)), 0, 0, sum(rxtotal), sum(txtotal) from interface where id in (%s)", iface, db_get_unixtime_modifier(), db_get_unixtime_modifier(), ifaceidin);
 		free(ifaceidin);
 	}
 
@@ -1087,8 +1096,9 @@ int db_insertdata(const char *table, const char *iface, const uint64_t rx, const
 		return 0;
 	}
 
-	/* legacy data is always local timezone and needs to be enforced here as a result */
-	if (cfg.useutc) {
+	/* legacy data is always local timezone; keep calendar tables on local dates,
+	 * but store hour rows as UTC when UseUTC is enabled */
+	if (cfg.useutc && index > 0) {
 		snprintf(nowdate, 64, "datetime(%" PRIu64 ", 'unixepoch', 'localtime')", timestamp);
 	} else {
 		snprintf(nowdate, 64, "datetime(%" PRIu64 ", 'unixepoch')", timestamp);
@@ -1445,22 +1455,22 @@ int db_getdata_range(dbdatalist **dbdata, dbdatalistinfo *listinfo, const char *
 			if (resultlimit > 0) {
 				snprintf(limit, 64, "limit %" PRIu32 "", resultlimit);
 			}
-			sqlite3_snprintf(SQLBUFLEN, sql, "select * from (select id, strftime('%%s', date, 'utc') as unixdate, sum(rx) as sumrx, sum(tx) as sumtx, date from day where interface in (%s)%s%s group by date order by sumrx+sumtx desc, date asc %s) order by sumrx+sumtx asc, date desc", ifaceidin, dbegin, dend, limit);
+			sqlite3_snprintf(SQLBUFLEN, sql, "select * from (select id, strftime('%%s', date%s) as unixdate, sum(rx) as sumrx, sum(tx) as sumtx, date from day where interface in (%s)%s%s group by date order by sumrx+sumtx desc, date asc %s) order by sumrx+sumtx asc, date desc", db_get_unixtime_modifier(), ifaceidin, dbegin, dend, limit);
 		} else {
-			sqlite3_snprintf(SQLBUFLEN, sql, "select * from (select id, strftime('%%s', date, 'utc') as unixdate, sum(rx) as sumrx, sum(tx) as sumtx, date from top where interface in (%s) group by date order by sumrx+sumtx desc, date asc %s) order by sumrx+sumtx asc, date desc", ifaceidin, limit);
+			sqlite3_snprintf(SQLBUFLEN, sql, "select * from (select id, strftime('%%s', date%s) as unixdate, sum(rx) as sumrx, sum(tx) as sumtx, date from top where interface in (%s) group by date order by sumrx+sumtx desc, date asc %s) order by sumrx+sumtx asc, date desc", db_get_unixtime_modifier(), ifaceidin, limit);
 		}
 	} else if (strcmp(table, "percentile") == 0) {
 		/* 'percentile' is a meta table collected from 'fiveminute' grouped as hours requiring as different query */
 		if (strlen(dbegin) && strlen(limit)) {
-			sqlite3_snprintf(SQLBUFLEN, sql, "select * from (select id, strftime('%%s', date, 'utc') as unixdate, sum(rx), sum(tx), date from fiveminute where interface in (%s)%s%s group by strftime('%%Y-%%m-%%d %%H', date, 'utc') order by date asc %s) order by date desc", ifaceidin, dbegin, dend, limit);
+			sqlite3_snprintf(SQLBUFLEN, sql, "select * from (select id, strftime('%%s', date%s) as unixdate, sum(rx), sum(tx), date from fiveminute where interface in (%s)%s%s group by strftime('%%Y-%%m-%%d %%H', date%s) order by date asc %s) order by date desc", db_get_unixtime_modifier(), ifaceidin, dbegin, dend, db_get_unixtime_modifier(), limit);
 		} else {
-			sqlite3_snprintf(SQLBUFLEN, sql, "select id, strftime('%%s', date, 'utc') as unixdate, sum(rx), sum(tx) from fiveminute where interface in (%s)%s%s group by strftime('%%Y-%%m-%%d %%H', date, 'utc') order by date desc %s", ifaceidin, dbegin, dend, limit);
+			sqlite3_snprintf(SQLBUFLEN, sql, "select id, strftime('%%s', date%s) as unixdate, sum(rx), sum(tx) from fiveminute where interface in (%s)%s%s group by strftime('%%Y-%%m-%%d %%H', date%s) order by date desc %s", db_get_unixtime_modifier(), ifaceidin, dbegin, dend, db_get_unixtime_modifier(), limit);
 		}
 	} else {
 		if (strlen(dbegin) && strlen(limit)) {
-			sqlite3_snprintf(SQLBUFLEN, sql, "select * from (select id, strftime('%%s', date, 'utc') as unixdate, sum(rx), sum(tx), date from %s where interface in (%s)%s%s group by date order by date asc %s) order by date desc", table, ifaceidin, dbegin, dend, limit);
+			sqlite3_snprintf(SQLBUFLEN, sql, "select * from (select id, strftime('%%s', date%s) as unixdate, sum(rx), sum(tx), date from %s where interface in (%s)%s%s group by date order by date asc %s) order by date desc", db_get_unixtime_modifier(), table, ifaceidin, dbegin, dend, limit);
 		} else {
-			sqlite3_snprintf(SQLBUFLEN, sql, "select id, strftime('%%s', date, 'utc') as unixdate, sum(rx), sum(tx) from %s where interface in (%s)%s%s group by date order by date desc %s", table, ifaceidin, dbegin, dend, limit);
+			sqlite3_snprintf(SQLBUFLEN, sql, "select id, strftime('%%s', date%s) as unixdate, sum(rx), sum(tx) from %s where interface in (%s)%s%s group by date order by date desc %s", db_get_unixtime_modifier(), table, ifaceidin, dbegin, dend, limit);
 		}
 	}
 	free(ifaceidin);

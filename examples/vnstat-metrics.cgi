@@ -6,7 +6,7 @@
 
 use strict;
 use JSON::PP;
-use Time::Local qw(timelocal_nocheck);
+use Time::Local qw(timelocal_nocheck timegm_nocheck);
 
 # location of vnstat binary
 my $vnstat_cmd = '/usr/bin/vnstat';
@@ -91,32 +91,58 @@ sub monthrotate_affects_years
 	return ref($value) eq 'JSON::PP::Boolean' && $value ? 1 : 0;
 }
 
+# JSON date/time fields follow UseUTC. Matching updated against gmtime detects UTC mode
+# on non-UTC hosts; a UTC host uses the same calendar either way.
+sub json_interface_uses_utc
+{
+	my ($interface) = @_;
+	return 0 unless ref($interface) eq 'HASH';
+	my $updated = $interface->{'updated'};
+	return 0 unless ref($updated) eq 'HASH';
+	my $timestamp = $updated->{'timestamp'};
+	my $date = $updated->{'date'};
+	my $time = $updated->{'time'};
+	return 0 unless defined $timestamp && $timestamp =~ /^-?\d+$/;
+	return 0 unless ref($date) eq 'HASH' && ref($time) eq 'HASH';
+	my ($sec, $min, $hour, $mday, $mon, $year) = gmtime($timestamp);
+	return 1 if defined $date->{'year'} && defined $date->{'month'} && defined $date->{'day'}
+		&& defined $time->{'hour'} && defined $time->{'minute'}
+		&& $date->{'year'} == $year + 1900
+		&& $date->{'month'} == $mon + 1
+		&& $date->{'day'} == $mday
+		&& $time->{'hour'} == $hour
+		&& $time->{'minute'} == $min;
+	return 0;
+}
+
 # Bucket label vnStat stores for $when. Five-minute labels use round(minute/5)*5,
 # which can sit ahead of the clock; flooring to 300 seconds would drop a live row.
-# timelocal_nocheck normalizes minute 60 and a day shifted before the 1st.
+# timelocal_nocheck / timegm_nocheck normalize minute 60 and a day shifted before the 1st.
 # The year label uses that day shift only when monthrotateaffectsyears is JSON true.
 sub current_bucket_timestamp
 {
-	my ($resolution, $monthrotate, $monthrotateyears, $when) = @_;
+	my ($resolution, $monthrotate, $monthrotateyears, $when, $useutc) = @_;
 	$when = time() unless defined $when;
-	my ($sec, $min, $hour, $mday, $mon, $year) = localtime($when);
+	my ($sec, $min, $hour, $mday, $mon, $year) = $useutc ? gmtime($when) : localtime($when);
+	my $from_parts = $useutc ? \&timegm_nocheck : \&timelocal_nocheck;
+	my $to_parts = $useutc ? sub { gmtime($_[0]) } : sub { localtime($_[0]) };
 
 	if ($resolution eq 'fiveminute') {
 		$min = int($min / 5 + 0.5) * 5;
-		return timelocal_nocheck(0, $min, $hour, $mday, $mon, $year);
+		return $from_parts->(0, $min, $hour, $mday, $mon, $year);
 	}
 	if ($resolution eq 'hour') {
-		return timelocal_nocheck(0, 0, $hour, $mday, $mon, $year);
+		return $from_parts->(0, 0, $hour, $mday, $mon, $year);
 	}
 	if ($resolution eq 'day') {
-		return timelocal_nocheck(0, 0, 0, $mday, $mon, $year);
+		return $from_parts->(0, 0, 0, $mday, $mon, $year);
 	}
 	if ($resolution eq 'month') {
 		my $shift = normalized_monthrotate($monthrotate) - 1;
 		if ($shift) {
-			($sec, $min, $hour, $mday, $mon, $year) = localtime(timelocal_nocheck($sec, $min, $hour, $mday - $shift, $mon, $year));
+			($sec, $min, $hour, $mday, $mon, $year) = $to_parts->($from_parts->($sec, $min, $hour, $mday - $shift, $mon, $year));
 		}
-		return timelocal_nocheck(0, 0, 0, 1, $mon, $year);
+		return $from_parts->(0, 0, 0, 1, $mon, $year);
 	}
 	if ($resolution eq 'year') {
 		my $shift = 0;
@@ -124,9 +150,9 @@ sub current_bucket_timestamp
 			$shift = normalized_monthrotate($monthrotate) - 1;
 		}
 		if ($shift) {
-			($sec, $min, $hour, $mday, $mon, $year) = localtime(timelocal_nocheck($sec, $min, $hour, $mday - $shift, $mon, $year));
+			($sec, $min, $hour, $mday, $mon, $year) = $to_parts->($from_parts->($sec, $min, $hour, $mday - $shift, $mon, $year));
 		}
-		return timelocal_nocheck(0, 0, 0, 1, 0, $year);
+		return $from_parts->(0, 0, 0, 1, 0, $year);
 	}
 	return;
 }
@@ -141,7 +167,7 @@ sub current_resolution_value
 	return unless defined $row->{$field};
 	my $timestamp = $row->{'timestamp'};
 	return unless defined $timestamp && $timestamp =~ /^-?\d+$/;
-	my $bucket = current_bucket_timestamp($resolution, $interface->{'monthrotate'}, $interface->{'monthrotateaffectsyears'});
+	my $bucket = current_bucket_timestamp($resolution, $interface->{'monthrotate'}, $interface->{'monthrotateaffectsyears'}, undef, json_interface_uses_utc($interface));
 	return unless defined $bucket && $timestamp == $bucket;
 	return $row->{$field};
 }

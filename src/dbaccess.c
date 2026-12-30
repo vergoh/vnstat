@@ -101,6 +101,9 @@ int insertlegacydata(DATA *data, const char *iface)
 			continue;
 		}
 		stm = localtime(&data->month[i].month);
+		if (stm == NULL) {
+			continue;
+		}
 		/* sanity check for possible invalid data */
 		if (stm->tm_year + 1900 <= 1980 || stm->tm_year + 1900 >= 2050) {
 			continue;

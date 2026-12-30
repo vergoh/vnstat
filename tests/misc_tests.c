@@ -3,6 +3,7 @@
 #include "misc_tests.h"
 #include "misc.h"
 #include "dbsql.h"
+#include "cfg.h"
 
 START_TEST(getbtime_does_not_return_zero)
 {
@@ -866,6 +867,31 @@ START_TEST(issametimeslot_follows_monthrotate_when_dst_changes)
 }
 END_TEST
 
+START_TEST(issametimeslot_uses_utc_when_configured)
+{
+	time_t entry, updated;
+
+	setenv("TZ", "EST5EDT,M3.2.0,M11.1.0", 1);
+	tzset();
+
+	cfg.useutc = 1;
+	validatecfg(CT_Daemon);
+
+	/* 01:30 UTC and 05:30 UTC on June 15 share a UTC day, but US Eastern
+	 * places them on June 14 evening and June 15 morning. */
+	entry = (time_t)get_timestamp(2024, 6, 15, 1, 30);
+	updated = (time_t)get_timestamp(2024, 6, 15, 5, 30);
+
+	ck_assert_int_eq(issametimeslot(LT_Hour, entry, updated), 0);
+	ck_assert_int_eq(issametimeslot(LT_Day, entry, updated), 1);
+	ck_assert_int_eq(issametimeslot(LT_Month, entry, updated), 1);
+	ck_assert_int_eq(issametimeslot(LT_Year, entry, updated), 1);
+
+	updated = (time_t)get_timestamp(2024, 6, 16, 1, 30);
+	ck_assert_int_eq(issametimeslot(LT_Day, entry, updated), 0);
+}
+END_TEST
+
 START_TEST(getperiodseconds_knows_fixed_not_ongoing_periods)
 {
 	time_t entry, created, updated;
@@ -998,6 +1024,60 @@ START_TEST(getperiodseconds_follows_monthrotate)
 	updated = (time_t)get_timestamp(2026, 2, 10, 0, 0);
 	ck_assert_int_eq(getperiodseconds(LT_Month, entry, updated, created, 1), 21 * 86400);
 	ck_assert_int_eq(getperiodseconds(LT_Year, entry, updated, created, 1), 21 * 86400);
+}
+END_TEST
+
+START_TEST(getperiodseconds_uses_utc_when_configured)
+{
+	time_t entry, created, updated;
+
+	setenv("TZ", "EST5EDT,M3.2.0,M11.1.0", 1);
+	tzset();
+
+	cfg.useutc = 1;
+	cfg.monthrotate = 1;
+	validatecfg(CT_Daemon);
+
+	created = (time_t)get_timestamp(2024, 1, 1, 0, 0);
+	entry = (time_t)get_timestamp(2024, 6, 15, 1, 30);
+	updated = entry;
+
+	ck_assert_int_eq(getperiodseconds(LT_Hour, entry, updated, created, 1), 1800);
+	ck_assert_int_eq(getperiodseconds(LT_Day, entry, updated, created, 1), 5400);
+
+	entry = (time_t)get_timestamp(2024, 6, 1, 0, 0);
+	ck_assert_int_eq(getperiodseconds(LT_Month, entry, updated, created, 1), 14 * 86400 + 5400);
+}
+END_TEST
+
+START_TEST(getestimates_uses_utc_when_configured)
+{
+	uint64_t rx, tx;
+	time_t created, updated;
+	dbdatalist *datalist = NULL;
+
+	setenv("TZ", "EST5EDT,M3.2.0,M11.1.0", 1);
+	tzset();
+
+	cfg.useutc = 1;
+	validatecfg(CT_Daemon);
+
+	created = (time_t)get_timestamp(2024, 1, 1, 0, 0);
+	updated = (time_t)get_timestamp(2024, 6, 15, 1, 30);
+
+	datalist = malloc(sizeof(dbdatalist));
+	ck_assert_ptr_ne(datalist, NULL);
+	datalist->rx = 5400;
+	datalist->tx = 10800;
+	datalist->timestamp = (time_t)get_timestamp(2024, 6, 15, 0, 0);
+	datalist->next = NULL;
+
+	getestimates(&rx, &tx, LT_Day, updated, created, &datalist);
+	/* 5400 bytes in 5400 UTC seconds -> 86400 bytes/day */
+	ck_assert_int_eq(rx, 86400);
+	ck_assert_int_eq(tx, 172800);
+
+	free(datalist);
 }
 END_TEST
 
@@ -1377,18 +1457,21 @@ void add_misc_tests(Suite *s)
 	tcase_add_test(tc_misc, issametimeslot_knows_its_slots);
 	tcase_add_test(tc_misc, issametimeslot_follows_monthrotate);
 	tcase_add_test(tc_misc, issametimeslot_follows_monthrotate_when_dst_changes);
+	tcase_add_test(tc_misc, issametimeslot_uses_utc_when_configured);
 	tcase_add_test(tc_misc, getperiodseconds_knows_fixed_not_ongoing_periods);
 	tcase_add_test(tc_misc, getperiodseconds_knows_dynamic_not_ongoing_periods);
 	tcase_add_test(tc_misc, getperiodseconds_returns_zero_when_there_is_no_time_spent);
 	tcase_add_test(tc_misc, getperiodseconds_knows_spent_ongoing_time);
 	tcase_add_test(tc_misc, getperiodseconds_knows_spent_ongoing_time_when_created_mid_period);
 	tcase_add_test(tc_misc, getperiodseconds_follows_monthrotate);
+	tcase_add_test(tc_misc, getperiodseconds_uses_utc_when_configured);
 	tcase_add_test(tc_misc, getestimates_has_error_handling);
 	tcase_add_test(tc_misc, getestimates_has_a_crystal_ball);
 	tcase_add_test(tc_misc, getestimates_still_has_a_crystal_ball_when_created_mid_day_period);
 	tcase_add_test(tc_misc, getestimates_still_has_a_crystal_ball_when_created_mid_month_period);
 	tcase_add_test(tc_misc, getestimates_still_has_a_crystal_ball_when_created_mid_year_period);
 	tcase_add_test(tc_misc, getestimates_follows_monthrotate);
+	tcase_add_test(tc_misc, getestimates_uses_utc_when_configured);
 	tcase_add_test(tc_misc, ishelprequest_knows_what_a_help_request_is);
 	tcase_add_test(tc_misc, ismonthrotatenoteneeded_follows_visibility_and_day);
 	tcase_add_test(tc_misc, getmonthrotatenote_uses_english_ordinals);

@@ -2480,6 +2480,87 @@ START_TEST(db_addtraffic_with_monthrotate_utc)
 }
 END_TEST
 
+START_TEST(db_timestamps_roundtrip_with_utc_on_non_utc_host)
+{
+	int ret;
+	uint64_t stamp, hourstamp;
+	interfaceinfo info;
+	dbdatalist *datalist = NULL;
+	dbdatalistinfo datainfo;
+
+	setenv("TZ", "EST5EDT,M3.2.0,M11.1.0", 1);
+	tzset();
+
+	cfg.useutc = 1;
+	validatecfg(CT_Daemon);
+
+	stamp = get_timestamp(2024, 6, 15, 1, 30);
+	hourstamp = get_timestamp(2024, 6, 15, 1, 0);
+
+	ret = db_open_rw(1);
+	ck_assert_int_eq(ret, 1);
+	ret = db_addinterface("eth0");
+	ck_assert_int_eq(ret, 1);
+	ret = db_setcreation("eth0", (time_t)stamp);
+	ck_assert_int_eq(ret, 1);
+	ret = db_setupdated("eth0", (time_t)stamp);
+	ck_assert_int_eq(ret, 1);
+	ret = db_addtraffic_dated("eth0", 10, 20, stamp);
+	ck_assert_int_eq(ret, 1);
+
+	ret = db_getinterfaceinfo("eth0", &info);
+	ck_assert_int_eq(ret, 1);
+	ck_assert_int_eq(info.created, (time_t)stamp);
+	ck_assert_int_eq(info.updated, (time_t)stamp);
+
+	ret = db_getdata_range(&datalist, &datainfo, "eth0", "hour", 0, "", "");
+	ck_assert_int_eq(ret, 1);
+	ck_assert_int_eq(datainfo.count, 1);
+	ck_assert_int_eq(datalist->timestamp, (time_t)hourstamp);
+	ck_assert_int_eq(datalist->rx, 10);
+	ck_assert_int_eq(datalist->tx, 20);
+	dbdatalistfree(&datalist);
+
+	ret = db_close();
+	ck_assert_int_eq(ret, 1);
+}
+END_TEST
+
+START_TEST(db_insertdata_hour_stores_utc_hour)
+{
+	int ret;
+	uint64_t stamp;
+	sqlite3_stmt *sqlstmt = NULL;
+	const unsigned char *date;
+
+	setenv("TZ", "EST5EDT,M3.2.0,M11.1.0", 1);
+	tzset();
+
+	cfg.useutc = 1;
+	validatecfg(CT_Daemon);
+
+	stamp = get_timestamp(2024, 6, 15, 1, 30);
+
+	ret = db_open_rw(1);
+	ck_assert_int_eq(ret, 1);
+	ret = db_addinterface("eth0");
+	ck_assert_int_eq(ret, 1);
+	ret = db_insertdata("hour", "eth0", 1, 2, stamp);
+	ck_assert_int_eq(ret, 1);
+
+	ret = sqlite3_prepare_v2(db, "select date from hour", -1, &sqlstmt, NULL);
+	ck_assert_int_eq(ret, SQLITE_OK);
+	ck_assert_int_eq(sqlite3_step(sqlstmt), SQLITE_ROW);
+	date = sqlite3_column_text(sqlstmt, 0);
+	ck_assert_ptr_ne(date, NULL);
+	ck_assert_str_eq((const char *)date, "2024-06-15 01:00:00");
+	sqlite3_finalize(sqlstmt);
+
+	ret = db_close();
+	ck_assert_int_eq(ret, 1);
+}
+END_TEST
+
 START_TEST(db_get_date_generator_can_generate_dates)
 {
 
@@ -5214,6 +5295,8 @@ void add_dbsql_tests(Suite *s)
 	tcase_add_test(tc_dbsql, db_addtraffic_with_monthrotate_when_dst_changes);
 	tcase_add_test(tc_dbsql, db_addtraffic_without_monthrotate_utc);
 	tcase_add_test(tc_dbsql, db_addtraffic_with_monthrotate_utc);
+	tcase_add_test(tc_dbsql, db_timestamps_roundtrip_with_utc_on_non_utc_host);
+	tcase_add_test(tc_dbsql, db_insertdata_hour_stores_utc_hour);
 	tcase_add_test(tc_dbsql, db_get_date_generator_can_generate_dates);
 	tcase_add_test(tc_dbsql, db_get_date_generator_can_generate_dates_with_monthrotate);
 	tcase_add_test(tc_dbsql, db_get_date_generator_can_generate_dates_utc);

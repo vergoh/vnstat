@@ -6,7 +6,7 @@ int getpercentiledata(percentiledata *pdata, const char *iface, const uint64_t u
 {
 	uint32_t entry = 0, entrylimit;
 	uint64_t *rxdata, *txdata, *sumdata;
-	const struct tm *d;
+	struct tm tm, *d;
 	char datebuff[DATEBUFFLEN];
 	dbdatalist *datalist = NULL, *datalist_i = NULL;
 	dbdatalistinfo datainfo;
@@ -29,7 +29,13 @@ int getpercentiledata(percentiledata *pdata, const char *iface, const uint64_t u
 	}
 
 	pdata->monthbegin = datainfo.mintime;
-	d = localtime(&pdata->monthbegin);
+	d = gettm(&pdata->monthbegin, &tm);
+	if (d == NULL) {
+		snprintf(errorstring, 1024, "Failed to convert month timestamp for 95th percentile.");
+		printe(PT_Error);
+		dbdatalistfree(&datalist);
+		return 0;
+	}
 	strftime(datebuff, DATEBUFFLEN, "%Y-%m-%d", d);
 
 	dbdatalistfree(&datalist);

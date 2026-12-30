@@ -165,9 +165,13 @@ void xmlpercentile(const interfaceinfo *ifaceinfo)
 
 void xmldate(const time_t *date, const int type)
 {
-	const struct tm *d;
+	struct tm tm, *d;
 
-	d = localtime(date);
+	d = gettm(date, &tm);
+	if (d == NULL) {
+		memset(&tm, 0, sizeof(tm));
+		d = &tm;
+	}
 
 	switch (type) {
 		case 1:

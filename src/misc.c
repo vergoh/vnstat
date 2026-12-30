@@ -541,7 +541,7 @@ int issametimeslot(const ListType listtype, const time_t entry, const time_t upd
 		return 1;
 	}
 
-	if (localtime_r(&entry, &e) == NULL || localtime_r(&updated, &u) == NULL) {
+	if (gettm(&entry, &e) == NULL || gettm(&updated, &u) == NULL) {
 		return 0;
 	}
 
@@ -596,7 +596,7 @@ uint64_t getperiodseconds(const ListType listtype, const time_t entry, const tim
 	time_t begin = entry;
 	uint64_t seconds = 0;
 
-	if (localtime_r(&entry, &e) == NULL || localtime_r(&updated, &u) == NULL) {
+	if (gettm(&entry, &e) == NULL || gettm(&updated, &u) == NULL) {
 		return 0;
 	}
 
@@ -649,7 +649,7 @@ void getestimates(uint64_t *rx, uint64_t *tx, const ListType listtype, const tim
 		return;
 	}
 
-	if (localtime_r(&updated, &u) == NULL) {
+	if (gettm(&updated, &u) == NULL) {
 		return;
 	}
 

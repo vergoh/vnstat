@@ -194,8 +194,12 @@ int dmonth(const int month)
 
 	/* handle leap years */
 	if (month == 1) {
+		struct tm d;
 		current = time(NULL);
-		year = localtime(&current)->tm_year + 1900;
+		if (gettm(&current, &d) == NULL) {
+			return 28;
+		}
+		year = d.tm_year + 1900;
 		if (isleapyear(year)) {
 			return 29;
 		} else {
@@ -218,12 +222,39 @@ int isleapyear(const int year)
 	return 1;
 }
 
+struct tm *gettm(const time_t *t, struct tm *result)
+{
+	if (t == NULL || result == NULL) {
+		return NULL;
+	}
+
+	if (cfg.useutc) {
+		return gmtime_r(t, result);
+	}
+
+	return localtime_r(t, result);
+}
+
+time_t mktm(struct tm *tm)
+{
+	if (tm == NULL) {
+		return -1;
+	}
+
+	if (cfg.useutc) {
+		tm->tm_isdst = 0;
+		return timegm(tm);
+	}
+
+	return mktime(tm);
+}
+
 time_t mosecs(time_t month, time_t updated)
 {
 	time_t motime;
 	struct tm d;
 
-	if (localtime_r(&month, &d) == NULL) {
+	if (gettm(&month, &d) == NULL) {
 		return 1;
 	}
 
@@ -232,16 +263,12 @@ time_t mosecs(time_t month, time_t updated)
 	/* DST may have changed between the first day of the month and the rotate day */
 	d.tm_isdst = -1;
 
-	if ((updated - month) > 0) {
-		motime = mktime(&d);
-		if (motime >= 0) {
-			return updated - motime;
-		} else {
-			return 1;
-		}
-	} else {
-		return 1;
+	motime = mktm(&d);
+	if (motime >= 0 && updated > month && updated > motime) {
+		return updated - motime;
 	}
+
+	return 1;
 }
 
 uint64_t countercalc(const uint64_t *a, const uint64_t *b, const short is64bit)

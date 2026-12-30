@@ -16,7 +16,7 @@ int drawhours(IMAGECONTENT *ic, const int xpos, const int ypos, const int israte
 	double ratediv;
 	uint64_t max = 1, scaleunit = 0;
 	char buffer[32];
-	const struct tm *d;
+	struct tm tm, *d;
 	dbdatalist *datalist = NULL, *datalist_i = NULL;
 	dbdatalistinfo datainfo;
 	HOURDATA hourdata[24];
@@ -40,8 +40,8 @@ int drawhours(IMAGECONTENT *ic, const int xpos, const int ypos, const int israte
 	datalist_i = datalist;
 
 	while (datalist_i != NULL) {
-		d = localtime(&datalist_i->timestamp);
-		if (hourdata[d->tm_hour].date != 0 || ic->interface.updated - datalist_i->timestamp > 86400) {
+		d = gettm(&datalist_i->timestamp, &tm);
+		if (d == NULL || hourdata[d->tm_hour].date != 0 || ic->interface.updated - datalist_i->timestamp > 86400) {
 			datalist_i = datalist_i->next;
 			continue;
 		}
@@ -53,7 +53,8 @@ int drawhours(IMAGECONTENT *ic, const int xpos, const int ypos, const int israte
 	dbdatalistfree(&datalist);
 
 	ic->current = ic->interface.updated;
-	chour = localtime(&ic->current)->tm_hour;
+	d = gettm(&ic->current, &tm);
+	chour = (d != NULL) ? d->tm_hour : 0;
 
 	if (cfg.rateunit) {
 		ratediv = 450; /* x * 8 / 3600 */
@@ -76,8 +77,8 @@ int drawhours(IMAGECONTENT *ic, const int xpos, const int ypos, const int israte
 					hourdata[i].rx = (uint64_t)((double)hourdata[i].rx / ratediv);
 					hourdata[i].tx = (uint64_t)((double)hourdata[i].tx / ratediv);
 				} else {
-					d = localtime(&ic->current);
-					diff = d->tm_min * 60;
+					d = gettm(&ic->current, &tm);
+					diff = (d != NULL) ? d->tm_min * 60 : 0;
 					if (!diff) {
 						diff = 60;
 					}
@@ -454,7 +455,7 @@ int drawfiveminutes(IMAGECONTENT *ic, const int xpos, const int ypos, const int 
 	time_t timestamp;
 	double ratediv, e;
 	char buffer[32];
-	const struct tm *d;
+	struct tm tm, *d;
 	dbdatalist *datalist = NULL, *datalist_i = NULL;
 	dbdatalistinfo datainfo;
 
@@ -613,10 +614,10 @@ int drawfiveminutes(IMAGECONTENT *ic, const int xpos, const int ypos, const int 
 		}
 
 		timestamp += 300;
-		d = localtime(&timestamp);
+		d = gettm(&timestamp, &tm);
 		px = plot_x0 + i * bw;
 
-		if (d->tm_min == 0 && i > 2) {
+		if (d != NULL && d->tm_min == 0 && i > 2) {
 			/* split around thick zero-line and bottom x-axis so hour marks do not punch holes */
 			int line_t = imageuipx(ic, 1);
 			int center_top = center_y - line_t / 2;
@@ -822,7 +823,7 @@ int drawpercentile(IMAGECONTENT *ic, const int mode, const int xpos, const int y
 	int axis_base_x, axis_stem_x, hline_x0, dash_x1, axis_y, stroke_half;
 	uint64_t scaleunit, max, percentile_val;
 	double ratediv, percentileratediv;
-	const struct tm *d;
+	struct tm tm, *d;
 	const char *val;
 	time_t current;
 	char datebuff[DATEBUFFLEN];
@@ -853,7 +854,11 @@ int drawpercentile(IMAGECONTENT *ic, const int mode, const int xpos, const int y
 		percentileratediv = 300;
 	}
 
-	d = localtime(&pdata.monthbegin);
+	d = gettm(&pdata.monthbegin, &tm);
+	if (d == NULL) {
+		imagestring(ic, FONT_ROLE_BODY, x + plot_w / 2 - 30 * ic->fontctx.cw / 2, y - height / 2 - ic->fontctx.ch, "no percentile data available", ic->ctext);
+		return 0;
+	}
 	strftime(datebuff, DATEBUFFLEN, "%Y-%m-%d", d);
 
 	if (!db_getdata_range(&datalist, &datainfo, ic->interface.name, "percentile", PERCENTILEENTRYCOUNT, datebuff, "") || datainfo.count == 0) {
@@ -955,8 +960,12 @@ int drawpercentile(IMAGECONTENT *ic, const int mode, const int xpos, const int y
 				gdImageSetPixel(ic->im, px + b, y + 1, ic->cbgoffset);
 			}
 			if (i >= prev + 24 && i % 24 == 0 && current < pdata.dataend) {
-				d = localtime(&current);
-				strftime(datebuff, DATEBUFFLEN, "%d", d);
+				d = gettm(&current, &tm);
+				if (d != NULL) {
+					strftime(datebuff, DATEBUFFLEN, "%d", d);
+				} else {
+					datebuff[0] = '\0';
+				}
 				if (i > 0) {
 					/* left-align thick stroke on bar edge (same as 5min hour marks) */
 					imagedrawvline(ic, px + stroke_half, y - height + 1, y, ic->cbgoffset);
@@ -976,8 +985,12 @@ int drawpercentile(IMAGECONTENT *ic, const int mode, const int xpos, const int y
 
 		if (i >= prev + 24 && i % 24 == 0) {
 			day_boundary = 1;
-			d = localtime(&current);
-			strftime(datebuff, DATEBUFFLEN, "%d", d);
+			d = gettm(&current, &tm);
+			if (d != NULL) {
+				strftime(datebuff, DATEBUFFLEN, "%d", d);
+			} else {
+				datebuff[0] = '\0';
+			}
 			if (i > 0) {
 				imagedrawvline(ic, px + stroke_half, y + 1, y + imageuipx(ic, 4), ic->ctext);
 			}

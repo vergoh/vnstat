@@ -368,14 +368,17 @@ int image_list_bar_extra(const IMAGECONTENT *ic, const int natural_width, const 
 
 void layoutinit(IMAGECONTENT *ic, const char *title, const int width, const int height)
 {
-	const struct tm *d;
+	struct tm tm, *d;
 	char datestring[64], buffer[512];
 	int rect_top, rect_bottom, title_y, date_y;
 	int pad, edge_t, inset, bottom_margin;
 
 	/* get time in given format */
-	d = localtime(&ic->interface.updated);
-	strftime(datestring, 64, cfg.hformat, d);
+	datestring[0] = '\0';
+	d = gettm(&ic->interface.updated, &tm);
+	if (d != NULL) {
+		strftime(datestring, 64, cfg.hformat, d);
+	}
 
 	pad = imageuipx(ic, 2);
 	edge_t = imageuipx(ic, 1);

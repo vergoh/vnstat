@@ -119,7 +119,7 @@ void drawlist(IMAGECONTENT *ic, const char *listname)
 	uint64_t e_rx = 0, e_tx = 0, e_secs;
 	char buffer[512], datebuff[16], daybuff[16], monthrotatenote[96];
 	char stampformat[64], titlename[16], colname[8];
-	const struct tm *d;
+	struct tm tm, *d;
 	time_t current;
 	dbdatalist *datalist = NULL, *datalist_i = NULL;
 	dbdatalistinfo datainfo;
@@ -203,11 +203,13 @@ void drawlist(IMAGECONTENT *ic, const char *listname)
 
 	if (listtype == LT_Hour || listtype == LT_5min) {
 		while (datalist_i != NULL) {
-			d = localtime(&datalist_i->timestamp);
-			strftime(datebuff, 16, cfg.dformat, d);
-			if (strcmp(daybuff, datebuff) != 0) {
-				rowcount += 1;
-				strcpy(daybuff, datebuff);
+			d = gettm(&datalist_i->timestamp, &tm);
+			if (d != NULL) {
+				strftime(datebuff, 16, cfg.dformat, d);
+				if (strcmp(daybuff, datebuff) != 0) {
+					rowcount += 1;
+					strcpy(daybuff, datebuff);
+				}
 			}
 			datalist_i = datalist_i->next;
 		}
@@ -264,8 +266,12 @@ void drawlist(IMAGECONTENT *ic, const char *listname)
 				drawlegend(ic, 66 * ic->fontctx.cw + 2, ic->fontctx.header_h + 16 - headermod, 0);
 			}
 			current = time(NULL);
-			d = localtime(&current);
-			strftime(daybuff, 16, stampformat, d);
+			d = gettm(&current, &tm);
+			if (d != NULL) {
+				strftime(daybuff, 16, stampformat, d);
+			} else {
+				daybuff[0] = '\0';
+			}
 		} else { // everything else
 			if (cfg.ostyle > 2) {
 				if (estimateavailable && cfg.barshowsrate) {
@@ -329,7 +335,11 @@ void drawlist(IMAGECONTENT *ic, const char *listname)
 	while (datalist_i != NULL) {
 		int bar_y;
 
-		d = localtime(&datalist_i->timestamp);
+		d = gettm(&datalist_i->timestamp, &tm);
+		if (d == NULL) {
+			datalist_i = datalist_i->next;
+			continue;
+		}
 
 		if (listtype == LT_5min || listtype == LT_Hour) {
 			strftime(datebuff, 16, cfg.dformat, d);

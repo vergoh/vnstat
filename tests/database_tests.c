@@ -237,6 +237,102 @@ static void alias_test_setup(const char *alias)
 	ck_assert_int_eq(ret, 1);
 }
 
+START_TEST(jsondate_uses_utc_when_configured)
+{
+	char buffer[256], expected[128];
+	time_t stamp;
+	int pipe, len;
+
+	memset(&buffer, '\0', sizeof(buffer));
+
+	setenv("TZ", "EST5EDT,M3.2.0,M11.1.0", 1);
+	tzset();
+
+	cfg.useutc = 1;
+	validatecfg(CT_CLI);
+
+	stamp = (time_t)get_timestamp(2024, 6, 15, 1, 30);
+	snprintf(expected, sizeof(expected), "\"date\":{\"year\":2024,\"month\":6,\"day\":15},\"time\":{\"hour\":1,\"minute\":30},\"timestamp\":%" PRId64, (int64_t)stamp);
+
+	pipe = pipe_output();
+	jsondate(&stamp, 2);
+	fflush(stdout);
+	len = (int)read(pipe, buffer, sizeof(buffer) - 1);
+	ck_assert_int_gt(len, 1);
+	ck_assert_msg(strstr(buffer, expected) != NULL, "expected [%s] in output:\n%s", expected, buffer);
+}
+END_TEST
+
+START_TEST(xmldate_uses_utc_when_configured)
+{
+	char buffer[256], expected[160];
+	time_t stamp;
+	int pipe, len;
+
+	memset(&buffer, '\0', sizeof(buffer));
+
+	setenv("TZ", "EST5EDT,M3.2.0,M11.1.0", 1);
+	tzset();
+
+	cfg.useutc = 1;
+	validatecfg(CT_CLI);
+
+	stamp = (time_t)get_timestamp(2024, 6, 15, 1, 30);
+	snprintf(expected, sizeof(expected), "<date><year>2024</year><month>06</month><day>15</day></date><time><hour>01</hour><minute>30</minute></time><timestamp>%" PRId64 "</timestamp>", (int64_t)stamp);
+
+	pipe = pipe_output();
+	xmldate(&stamp, 2);
+	fflush(stdout);
+	len = (int)read(pipe, buffer, sizeof(buffer) - 1);
+	ck_assert_int_gt(len, 1);
+	ck_assert_msg(strstr(buffer, expected) != NULL, "expected [%s] in output:\n%s", expected, buffer);
+}
+END_TEST
+
+START_TEST(showjson_uses_utc_timestamps_when_configured)
+{
+	char buffer[2048], expected[64];
+	uint64_t stamp, hourstamp;
+	int ret, pipe, len;
+
+	memset(&buffer, '\0', sizeof(buffer));
+
+	setenv("TZ", "EST5EDT,M3.2.0,M11.1.0", 1);
+	tzset();
+
+	cfg.useutc = 1;
+	validatecfg(CT_CLI);
+
+	stamp = get_timestamp(2024, 6, 15, 1, 30);
+	hourstamp = get_timestamp(2024, 6, 15, 1, 0);
+
+	ret = db_open_rw(1);
+	ck_assert_int_eq(ret, 1);
+	ret = db_addinterface("eth0");
+	ck_assert_int_eq(ret, 1);
+	ret = db_setcreation("eth0", (time_t)stamp);
+	ck_assert_int_eq(ret, 1);
+	ret = db_setupdated("eth0", (time_t)stamp);
+	ck_assert_int_eq(ret, 1);
+	ret = db_addtraffic_dated("eth0", 10, 20, stamp);
+	ck_assert_int_eq(ret, 1);
+
+	pipe = pipe_output();
+	showjson("eth0", 0, 'h', "", "");
+	fflush(stdout);
+	len = (int)read(pipe, buffer, sizeof(buffer) - 1);
+	ck_assert_int_gt(len, 1);
+
+	snprintf(expected, sizeof(expected), "\"created\":{\"date\":{\"year\":2024,\"month\":6,\"day\":15},\"timestamp\":%" PRIu64, stamp);
+	ck_assert_msg(strstr(buffer, expected) != NULL, "expected [%s] in output:\n%s", expected, buffer);
+	snprintf(expected, sizeof(expected), "\"timestamp\":%" PRIu64, hourstamp);
+	ck_assert_msg(strstr(buffer, expected) != NULL, "expected hour [%s] in output:\n%s", expected, buffer);
+
+	ret = db_close();
+	ck_assert_int_eq(ret, 1);
+}
+END_TEST
+
 START_TEST(showxml_escapes_alias)
 {
 	/* <alias>Café&apos;s &quot;Guest &amp; IoT&quot; &lt;5G&gt;</alias> */
@@ -1338,6 +1434,9 @@ void add_database_tests(Suite *s)
 	tcase_add_test(tc_db, validatedb_with_invalid_totals);
 	tcase_add_test(tc_db, validatedb_with_top10_use);
 	tcase_add_test(tc_db, database_outputs_do_not_crash);
+	tcase_add_test(tc_db, jsondate_uses_utc_when_configured);
+	tcase_add_test(tc_db, xmldate_uses_utc_when_configured);
+	tcase_add_test(tc_db, showjson_uses_utc_timestamps_when_configured);
 	tcase_add_test(tc_db, showxml_escapes_alias);
 	tcase_add_test(tc_db, showxml_strips_control_chars_in_alias);
 	tcase_add_test(tc_db, showxml_percentile_average_total);

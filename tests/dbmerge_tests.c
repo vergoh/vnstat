@@ -65,6 +65,44 @@ START_TEST(mergedata_with_can_insert_data)
 }
 END_TEST
 
+START_TEST(mergedata_keeps_utc_hour_on_non_utc_host)
+{
+	int ret;
+	uint64_t stamp, hourstamp;
+	dbdatalist *datalist = NULL;
+	dbdatalistinfo datainfo;
+
+	setenv("TZ", "EST5EDT,M3.2.0,M11.1.0", 1);
+	tzset();
+
+	cfg.useutc = 1;
+	validatecfg(CT_Daemon);
+
+	stamp = get_timestamp(2024, 6, 15, 1, 30);
+	hourstamp = get_timestamp(2024, 6, 15, 1, 0);
+
+	ret = db_open_rw(1);
+	ck_assert_int_eq(ret, 1);
+	ret = db_addinterface("eth0");
+	ck_assert_int_eq(ret, 1);
+
+	suppress_output();
+	ret = mergedata("hour", 1, 2, 3, (time_t)stamp);
+	ck_assert_int_eq(ret, 1);
+
+	ret = db_getdata(&datalist, &datainfo, "eth0", "hour", 2);
+	ck_assert_int_eq(ret, 1);
+	ck_assert_int_eq(datainfo.count, 1);
+	ck_assert_int_eq(datalist->rx, 2);
+	ck_assert_int_eq(datalist->tx, 3);
+	ck_assert_int_eq(datalist->timestamp, (time_t)hourstamp);
+	dbdatalistfree(&datalist);
+
+	ret = db_close();
+	ck_assert_int_eq(ret, 1);
+}
+END_TEST
+
 START_TEST(mergedata_with_can_merge_data)
 {
 	int ret;
@@ -289,6 +327,7 @@ void add_dbmerge_tests(Suite *s)
     tcase_add_test(tc_dbmerge, mergedata_with_zero_timestamp);
     tcase_add_test(tc_dbmerge, mergedata_with_ifaceid_not_in_database);
     tcase_add_test(tc_dbmerge, mergedata_with_can_insert_data);
+    tcase_add_test(tc_dbmerge, mergedata_keeps_utc_hour_on_non_utc_host);
     tcase_add_test(tc_dbmerge, mergedata_with_can_merge_data);
     tcase_add_test(tc_dbmerge, mergeinterface_without_source_interface_existing);
     tcase_add_test(tc_dbmerge, mergeinterface_without_source_data);

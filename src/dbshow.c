@@ -17,7 +17,12 @@ void showdb(const char *interface, int qmode, const char *databegin, const char 
 	}
 
 	if (ifaceinfo.created == ifaceinfo.updated) {
-		strftime(timestamp, 22, DATETIMEFORMAT, localtime(&ifaceinfo.updated));
+		struct tm tm;
+		if (gettm(&ifaceinfo.updated, &tm) != NULL) {
+			strftime(timestamp, 22, DATETIMEFORMAT, &tm);
+		} else {
+			timestamp[0] = '\0';
+		}
 		printf(" %s: No data. Timestamp of last update is same %s as of database creation.\n", interface, timestamp);
 		return;
 	}
@@ -67,7 +72,7 @@ void showdb(const char *interface, int qmode, const char *databegin, const char 
 
 void showsummary(const interfaceinfo *ifaceinfo, const int shortmode)
 {
-	const struct tm *d;
+	struct tm tm, *d;
 	char datebuff[DATEBUFFLEN];
 	char todaystr[DATEBUFFLEN], yesterdaystr[DATEBUFFLEN];
 	char fieldseparator[8];
@@ -82,7 +87,12 @@ void showsummary(const interfaceinfo *ifaceinfo, const int shortmode)
 	yesterday = current - 86400;
 
 	if (ifaceinfo->updated && !shortmode) {
-		strftime(datebuff, DATEBUFFLEN, DATETIMEFORMAT, localtime(&ifaceinfo->updated));
+		d = gettm(&ifaceinfo->updated, &tm);
+		if (d != NULL) {
+			strftime(datebuff, DATEBUFFLEN, DATETIMEFORMAT, d);
+		} else {
+			datebuff[0] = '\0';
+		}
 		printf("Database updated: %s\n\n", datebuff);
 	} else if (!shortmode) {
 		printf("\n");
@@ -107,8 +117,12 @@ void showsummary(const interfaceinfo *ifaceinfo, const int shortmode)
 		printf(":\n");
 	} else {
 		/* get formatted date for creation date */
-		d = localtime(&ifaceinfo->created);
-		strftime(datebuff, DATEBUFFLEN, cfg.tformat, d);
+		d = gettm(&ifaceinfo->created, &tm);
+		if (d != NULL) {
+			strftime(datebuff, DATEBUFFLEN, cfg.tformat, d);
+		} else {
+			datebuff[0] = '\0';
+		}
 		printf(" since %s\n\n", datebuff);
 
 		if (cfg.ostyle == 1) {
@@ -147,7 +161,11 @@ void showsummary(const interfaceinfo *ifaceinfo, const int shortmode)
 
 	while (datalist_i != NULL) {
 		indent(5);
-		d = localtime(&datalist_i->timestamp);
+		d = gettm(&datalist_i->timestamp, &tm);
+		if (d == NULL) {
+			datalist_i = datalist_i->next;
+			continue;
+		}
 		if (strftime(datebuff, DATEBUFFLEN, cfg.mformat, d) <= 8) {
 			printf("%*s   %s", getpadding(9, datebuff), datebuff, getvalue(datalist_i->rx, 11, RT_Normal));
 		} else {
@@ -218,10 +236,18 @@ void showsummary(const interfaceinfo *ifaceinfo, const int shortmode)
 	}
 
 	/* get formatted date for today and yesterday */
-	d = localtime(&current);
-	strftime(todaystr, DATEBUFFLEN, cfg.dformat, d);
-	d = localtime(&yesterday);
-	strftime(yesterdaystr, DATEBUFFLEN, cfg.dformat, d);
+	d = gettm(&current, &tm);
+	if (d != NULL) {
+		strftime(todaystr, DATEBUFFLEN, cfg.dformat, d);
+	} else {
+		todaystr[0] = '\0';
+	}
+	d = gettm(&yesterday, &tm);
+	if (d != NULL) {
+		strftime(yesterdaystr, DATEBUFFLEN, cfg.dformat, d);
+	} else {
+		yesterdaystr[0] = '\0';
+	}
 
 	if (!db_getdata(&datalist, &datainfo, ifaceinfo->name, "day", 2)) {
 		printf("Error: Failed to fetch day data.\n");
@@ -233,7 +259,11 @@ void showsummary(const interfaceinfo *ifaceinfo, const int shortmode)
 
 	while (datalist_i != NULL) {
 		indent(5);
-		d = localtime(&datalist_i->timestamp);
+		d = gettm(&datalist_i->timestamp, &tm);
+		if (d == NULL) {
+			datalist_i = datalist_i->next;
+			continue;
+		}
 		strftime(datebuff, DATEBUFFLEN, cfg.dformat, d);
 		if (strcmp(datebuff, todaystr) == 0) {
 			snprintf(datebuff, DATEBUFFLEN, "    today");
@@ -248,8 +278,8 @@ void showsummary(const interfaceinfo *ifaceinfo, const int shortmode)
 		printf("%s%s", fieldseparator, getvalue(datalist_i->tx, 11, RT_Normal));
 		printf("%s%s", fieldseparator, getvalue(datalist_i->rx + datalist_i->tx, 11, RT_Normal));
 		if (datalist_i->next == NULL && issametimeslot(LT_Day, datalist_i->timestamp, ifaceinfo->updated)) {
-			d = localtime(&ifaceinfo->updated);
-			if (datalist_i->rx == 0 || datalist_i->tx == 0 || (d->tm_hour * 60 + d->tm_min) == 0) {
+			d = gettm(&ifaceinfo->updated, &tm);
+			if (d == NULL || datalist_i->rx == 0 || datalist_i->tx == 0 || (d->tm_hour * 60 + d->tm_min) == 0) {
 				e_rx = e_tx = 0;
 			} else if (cfg.estimatevisible) {
 					e_rx = (uint64_t)((double)datalist_i->rx / (double)(d->tm_hour * 60 + d->tm_min)) * 1440;
@@ -303,7 +333,7 @@ void showlist(const interfaceinfo *ifaceinfo, const char *listname, const char *
 	ListType listtype = LT_None;
 	int offset = 0, i = 1;
 	int estimatevisible = 0;
-	const struct tm *d;
+	struct tm tm, *d;
 	time_t current;
 	char datebuff[DATEBUFFLEN], daybuff[DATEBUFFLEN];
 	char titlename[16], colname[8], stampformat[64];
@@ -403,8 +433,12 @@ void showlist(const interfaceinfo *ifaceinfo, const char *listname, const char *
 			snprintf(titlename, 16, "top %d", limit);
 		}
 		current = time(NULL);
-		d = localtime(&current);
-		strftime(daybuff, DATEBUFFLEN, stampformat, d);
+		d = gettm(&current, &tm);
+		if (d != NULL) {
+			strftime(daybuff, DATEBUFFLEN, stampformat, d);
+		} else {
+			daybuff[0] = '\0';
+		}
 	}
 
 	printf("\n");
@@ -463,7 +497,11 @@ void showlist(const interfaceinfo *ifaceinfo, const char *listname, const char *
 	}
 
 	while (datalist_i != NULL) {
-		d = localtime(&datalist_i->timestamp);
+		d = gettm(&datalist_i->timestamp, &tm);
+		if (d == NULL) {
+			datalist_i = datalist_i->next;
+			continue;
+		}
 
 		if (listtype == LT_Hour || listtype == LT_5min) {
 			strftime(datebuff, DATEBUFFLEN, cfg.dformat, d);
@@ -584,7 +622,7 @@ void showlist(const interfaceinfo *ifaceinfo, const char *listname, const char *
 
 void showoneline(const interfaceinfo *ifaceinfo)
 {
-	const struct tm *d;
+	struct tm tm, *d;
 	char daytemp[DATEBUFFLEN];
 	uint64_t div;
 	dbdatalist *datalist = NULL;
@@ -612,8 +650,12 @@ void showoneline(const interfaceinfo *ifaceinfo)
 	}
 
 	if (datainfo.count > 0) {
-		d = localtime(&datalist->timestamp);
-		strftime(daytemp, DATEBUFFLEN, cfg.dformat, d);
+		d = gettm(&datalist->timestamp, &tm);
+		if (d != NULL) {
+			strftime(daytemp, DATEBUFFLEN, cfg.dformat, d);
+		} else {
+			daytemp[0] = '\0';
+		}
 		printf("%s;", daytemp);
 
 		/* daily */
@@ -643,8 +685,12 @@ void showoneline(const interfaceinfo *ifaceinfo)
 	}
 
 	if (datainfo.count > 0) {
-		d = localtime(&datalist->timestamp);
-		strftime(daytemp, DATEBUFFLEN, cfg.mformat, d);
+		d = gettm(&datalist->timestamp, &tm);
+		if (d != NULL) {
+			strftime(daytemp, DATEBUFFLEN, cfg.mformat, d);
+		} else {
+			daytemp[0] = '\0';
+		}
 		printf("%s;", daytemp);
 
 		/* monthly */
@@ -689,7 +735,7 @@ void showhours(const interfaceinfo *ifaceinfo)
 	char matrix[HGLINES][81]; /* width is one over 80 so that snprintf can write the end char */
 	char unit[4];
 	const int unitmodepadding = cfg.unitmode == 0 ? 1 : 2;
-	const struct tm *d;
+	struct tm tm, *d;
 	dbdatalist *datalist = NULL, *datalist_i = NULL;
 	dbdatalistinfo datainfo;
 	HOURDATA hourdata[24];
@@ -713,8 +759,8 @@ void showhours(const interfaceinfo *ifaceinfo)
 	datalist_i = datalist;
 
 	while (datalist_i != NULL) {
-		d = localtime(&datalist_i->timestamp);
-		if (hourdata[d->tm_hour].date != 0 || ifaceinfo->updated - datalist_i->timestamp > 86400) {
+		d = gettm(&datalist_i->timestamp, &tm);
+		if (d == NULL || hourdata[d->tm_hour].date != 0 || ifaceinfo->updated - datalist_i->timestamp > 86400) {
 			datalist_i = datalist_i->next;
 			continue;
 		}
@@ -728,7 +774,10 @@ void showhours(const interfaceinfo *ifaceinfo)
 	/* tmax = time max = current hour */
 	/* max = transfer max */
 
-	d = localtime(&ifaceinfo->updated);
+	d = gettm(&ifaceinfo->updated, &tm);
+	if (d == NULL) {
+		return;
+	}
 	hour = d->tm_hour;
 	minute = d->tm_min;
 
@@ -870,7 +919,7 @@ void showhours(const interfaceinfo *ifaceinfo)
 
 void show95thpercentile(const interfaceinfo *ifaceinfo)
 {
-	const struct tm *d;
+	struct tm tm, *d;
 	char datebuff[DATEBUFFLEN];
 	percentiledata pdata;
 
@@ -898,11 +947,19 @@ void show95thpercentile(const interfaceinfo *ifaceinfo)
 	printf("  /  95th percentile\n\n");
 
 	indent(1);
-	d = localtime(&pdata.monthbegin);
-	strftime(datebuff, DATEBUFFLEN, DATETIMEFORMATWITHOUTSECS, d);
+	d = gettm(&pdata.monthbegin, &tm);
+	if (d != NULL) {
+		strftime(datebuff, DATEBUFFLEN, DATETIMEFORMATWITHOUTSECS, d);
+	} else {
+		datebuff[0] = '\0';
+	}
 	printf("%s", datebuff);
-	d = localtime(&pdata.dataend);
-	strftime(datebuff, DATEBUFFLEN, DATETIMEFORMATWITHOUTSECS, d);
+	d = gettm(&pdata.dataend, &tm);
+	if (d != NULL) {
+		strftime(datebuff, DATEBUFFLEN, DATETIMEFORMATWITHOUTSECS, d);
+	} else {
+		datebuff[0] = '\0';
+	}
 	printf(" - %s", datebuff);
 	if (cfg.ostyle == 0) {
 		printf("\n");
@@ -1160,6 +1217,7 @@ int showalert(const char *interface, const AlertOutput output, const AlertExit a
 void alertoutput(const alertdata *adata, const AlertOutput output, const AlertType type, const AlertCondition condition, const uint64_t limit)
 {
 	int i, l;
+	struct tm tm, *d;
 	uint64_t periodseconds = 0;
 	double percentage = 0.0;
 	char datebuff[DATEBUFFLEN], linebuffer[128], buffer[32];
@@ -1176,36 +1234,42 @@ void alertoutput(const alertdata *adata, const AlertOutput output, const AlertTy
 			printf("\n   %s", adata->ifaceinfo.name);
 		}
 		if (adata->ifaceinfo.updated) {
-			strftime(datebuff, DATEBUFFLEN, DATETIMEFORMATWITHOUTSECS, localtime(&adata->ifaceinfo.updated));
-			printf(" at %s", datebuff);
+			d = gettm(&adata->ifaceinfo.updated, &tm);
+			if (d != NULL) {
+				strftime(datebuff, DATEBUFFLEN, DATETIMEFORMATWITHOUTSECS, d);
+				printf(" at %s", datebuff);
+			}
 		}
 		if (adata->timestamp) {
-			switch (type) {
-				default:
-				case AT_None:
-					break;
-				case AT_Percentile:
-					strftime(datebuff, DATEBUFFLEN, cfg.mformat, localtime(&adata->timestamp));
-					printf(" for 95th percentile of %s", datebuff);
-					break;
-				case AT_Hour:
-					strftime(datebuff, DATEBUFFLEN, "%H", localtime(&adata->timestamp));
-					printf(" for %s %s of ", adata->tablename, datebuff);
-					strftime(datebuff, DATEBUFFLEN, cfg.dformat, localtime(&adata->timestamp));
-					printf("%s", datebuff);
-					break;
-				case AT_Day:
-					strftime(datebuff, DATEBUFFLEN, cfg.dformat, localtime(&adata->timestamp));
-					printf(" for %s %s", adata->tablename, datebuff);
-					break;
-				case AT_Month:
-					strftime(datebuff, DATEBUFFLEN, cfg.mformat, localtime(&adata->timestamp));
-					printf(" for %s %s", adata->tablename, datebuff);
-					break;
-				case AT_Year:
-					strftime(datebuff, DATEBUFFLEN, "%Y", localtime(&adata->timestamp));
-					printf(" for %s %s", adata->tablename, datebuff);
-					break;
+			d = gettm(&adata->timestamp, &tm);
+			if (d != NULL) {
+				switch (type) {
+					default:
+					case AT_None:
+						break;
+					case AT_Percentile:
+						strftime(datebuff, DATEBUFFLEN, cfg.mformat, d);
+						printf(" for 95th percentile of %s", datebuff);
+						break;
+					case AT_Hour:
+						strftime(datebuff, DATEBUFFLEN, "%H", d);
+						printf(" for %s %s of ", adata->tablename, datebuff);
+						strftime(datebuff, DATEBUFFLEN, cfg.dformat, d);
+						printf("%s", datebuff);
+						break;
+					case AT_Day:
+						strftime(datebuff, DATEBUFFLEN, cfg.dformat, d);
+						printf(" for %s %s", adata->tablename, datebuff);
+						break;
+					case AT_Month:
+						strftime(datebuff, DATEBUFFLEN, cfg.mformat, d);
+						printf(" for %s %s", adata->tablename, datebuff);
+						break;
+					case AT_Year:
+						strftime(datebuff, DATEBUFFLEN, "%Y", d);
+						printf(" for %s %s", adata->tablename, datebuff);
+						break;
+				}
 			}
 		}
 		printf("\n\n");
