@@ -27,6 +27,9 @@
      after every previously visible interface disappeared from the usable list
    - vnstat -tr and -l could crash when automatically selecting an interface
      if the system interface list contained only excluded interfaces such as lo
+   - Interface discovery on BSD and macOS could crash if getifaddrs()
+     returned an entry without an address and MaxBW interface overrides
+     were ignored when listing interfaces with speed information
  - New
    - Add support for suffix wildcards to the interface merge syntax
    - Support aliases with optional wildcards in interface merge syntax when

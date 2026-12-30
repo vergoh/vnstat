@@ -247,7 +247,9 @@ int getiflist_linux(iflist **ifl, const int getspeed, const int validate)
 
 	return 0;
 }
-#elif defined(BSD_VNSTAT)
+#endif
+
+#if defined(BSD_VNSTAT) || defined(CHECK_VNSTAT)
 int getiflist_bsd(iflist **ifl, const int getspeed, const int validate)
 {
 	struct ifaddrs *ifap, *ifa;
@@ -257,7 +259,7 @@ int getiflist_bsd(iflist **ifl, const int getspeed, const int validate)
 
 		/* make list of interfaces */
 		for (ifa = ifap; ifa; ifa = ifa->ifa_next) {
-			if (ifa->ifa_addr->sa_family != AF_LINK || strlen(ifa->ifa_name) > MAXIFLEN - 1) {
+			if (ifa->ifa_addr == NULL || ifa->ifa_addr->sa_family != AF_LINK || strlen(ifa->ifa_name) > MAXIFLEN - 1) {
 				continue;
 			}
 			if (validate && !isifvalid(ifa->ifa_name)) {
@@ -265,7 +267,7 @@ int getiflist_bsd(iflist **ifl, const int getspeed, const int validate)
 			}
 			bwlimit = 0;
 			if (getspeed && ibwget(ifa->ifa_name, &bwlimit)) {
-				iflistadd(ifl, ifa->ifa_name, 0, getifspeed(ifa->ifa_name));
+				iflistadd(ifl, ifa->ifa_name, 0, bwlimit);
 			} else {
 				iflistadd(ifl, ifa->ifa_name, 0, 0);
 			}
@@ -413,7 +415,7 @@ int readsysclassnet(const char *iface)
 	return 1;
 }
 
-#if defined(BSD_VNSTAT)
+#if defined(BSD_VNSTAT) || defined(CHECK_VNSTAT)
 int getifdata(const char *iface, struct if_data *ifd)
 {
 	struct ifaddrs *ifap, *ifa;
@@ -425,7 +427,7 @@ int getifdata(const char *iface, struct if_data *ifd)
 		return 0;
 	}
 	for (ifa = ifap; ifa; ifa = ifa->ifa_next) {
-		if ((strcmp(ifa->ifa_name, iface) == 0) && (ifa->ifa_addr->sa_family == AF_LINK)) {
+		if ((strcmp(ifa->ifa_name, iface) == 0) && (ifa->ifa_addr != NULL) && (ifa->ifa_addr->sa_family == AF_LINK)) {
 			if (ifa->ifa_data != NULL) {
 				memcpy(ifd, ifa->ifa_data, sizeof(struct if_data));
 				check = 1;

@@ -7,6 +7,69 @@
 #include "cfg.h"
 #include "ibw.h"
 
+#if defined(BSD_VNSTAT) || defined(CHECK_VNSTAT)
+#include <ifaddrs.h>
+
+#define MOCK_IFADDRS_MAX 8
+
+static struct ifaddrs mock_ifaddrs[MOCK_IFADDRS_MAX];
+static struct sockaddr mock_ifaddrs_addrs[MOCK_IFADDRS_MAX];
+static struct if_data mock_ifaddrs_data[MOCK_IFADDRS_MAX];
+static char mock_ifaddrs_names[MOCK_IFADDRS_MAX][MAXIFLEN];
+static int mock_ifaddrs_count;
+
+static void mock_ifaddrs_reset(void)
+{
+	memset(mock_ifaddrs, 0, sizeof(mock_ifaddrs));
+	memset(mock_ifaddrs_addrs, 0, sizeof(mock_ifaddrs_addrs));
+	memset(mock_ifaddrs_data, 0, sizeof(mock_ifaddrs_data));
+	memset(mock_ifaddrs_names, 0, sizeof(mock_ifaddrs_names));
+	mock_ifaddrs_count = 0;
+}
+
+static void mock_ifaddrs_add(const char *name, const int has_addr, const int family, const int has_data, const uint64_t baudrate)
+{
+	int i;
+
+	ck_assert_int_lt(mock_ifaddrs_count, MOCK_IFADDRS_MAX);
+	i = mock_ifaddrs_count;
+	strncpy_nt(mock_ifaddrs_names[i], name, MAXIFLEN);
+	mock_ifaddrs[i].ifa_name = mock_ifaddrs_names[i];
+	if (has_addr) {
+		mock_ifaddrs_addrs[i].sa_family = (unsigned short)family;
+		mock_ifaddrs[i].ifa_addr = &mock_ifaddrs_addrs[i];
+	}
+	if (has_data) {
+		mock_ifaddrs_data[i].ifi_ibytes = 11;
+		mock_ifaddrs_data[i].ifi_obytes = 22;
+		mock_ifaddrs_data[i].ifi_ipackets = 3;
+		mock_ifaddrs_data[i].ifi_opackets = 4;
+		mock_ifaddrs_data[i].ifi_baudrate = baudrate;
+		mock_ifaddrs[i].ifa_data = &mock_ifaddrs_data[i];
+	}
+	if (i > 0) {
+		mock_ifaddrs[i - 1].ifa_next = &mock_ifaddrs[i];
+	}
+	mock_ifaddrs_count++;
+}
+
+int getifaddrs(struct ifaddrs **ifap)
+{
+	if (mock_ifaddrs_count == 0) {
+		*ifap = NULL;
+		return 0;
+	}
+
+	*ifap = &mock_ifaddrs[0];
+	return 0;
+}
+
+void freeifaddrs(struct ifaddrs *ifa)
+{
+	(void)ifa;
+}
+#endif
+
 START_TEST(getifliststring_no_source)
 {
 	char *ifacelist;
@@ -497,6 +560,65 @@ START_TEST(istun_knows_what_a_tun_interface_looks_like)
 }
 END_TEST
 
+#if defined(BSD_VNSTAT) || defined(CHECK_VNSTAT)
+START_TEST(getiflist_bsd_skips_entries_with_null_ifa_addr)
+{
+	iflist *ifl = NULL;
+	char names[128];
+
+	mock_ifaddrs_reset();
+	mock_ifaddrs_add("tun0", 0, 0, 0, 0);
+	mock_ifaddrs_add("em0", 1, AF_LINK, 1, 100000000);
+
+	ck_assert_int_eq(getiflist_bsd(&ifl, 0, 0), 1);
+	collect_iflist_names(ifl, names, sizeof(names));
+	ck_assert_str_eq(names, "em0 ");
+
+	iflistfree(&ifl);
+}
+END_TEST
+
+START_TEST(getifdata_skips_matching_entries_with_null_ifa_addr)
+{
+	struct if_data ifd;
+
+	mock_ifaddrs_reset();
+	mock_ifaddrs_add("em0", 0, 0, 0, 0);
+	mock_ifaddrs_add("em0", 1, AF_LINK, 1, 100000000);
+
+	memset(&ifd, 0, sizeof(ifd));
+	ck_assert_int_eq(getifdata("em0", &ifd), 1);
+	ck_assert_int_eq(ifd.ifi_ibytes, 11);
+	ck_assert_int_eq(ifd.ifi_obytes, 22);
+	ck_assert_int_eq(ifd.ifi_ipackets, 3);
+	ck_assert_int_eq(ifd.ifi_opackets, 4);
+}
+END_TEST
+
+START_TEST(getiflist_bsd_uses_maxbw_override_when_getting_speed)
+{
+	iflist *ifl = NULL;
+
+	ck_assert_int_eq(remove_directory(TESTDIR), 1);
+	fake_sys_class_net("em0", 0, 0, 0, 0, 100);
+
+	mock_ifaddrs_reset();
+	mock_ifaddrs_add("em0", 1, AF_LINK, 1, 100000000);
+
+	ibwflush();
+	ck_assert_int_eq(ibwadd("em0", 42), 1);
+
+	ck_assert_int_eq(getiflist_bsd(&ifl, 1, 0), 1);
+	ck_assert_ptr_ne(ifl, NULL);
+	ck_assert_str_eq(ifl->interface, "em0");
+	ck_assert_int_eq(ifl->bandwidth, 42);
+
+	iflistfree(&ifl);
+	ibwflush();
+}
+END_TEST
+#endif
+
 void add_ifinfo_tests(Suite *s)
 {
 	TCase *tc_ifinfo = tcase_create("Ifinfo");
@@ -528,5 +650,10 @@ void add_ifinfo_tests(Suite *s)
 	tcase_add_test(tc_ifinfo, getifinfo_success);
 	tcase_add_test(tc_ifinfo, isifavailable_knows_interface_availability);
 	tcase_add_test(tc_ifinfo, istun_knows_what_a_tun_interface_looks_like);
+#if defined(BSD_VNSTAT) || defined(CHECK_VNSTAT)
+	tcase_add_test(tc_ifinfo, getiflist_bsd_skips_entries_with_null_ifa_addr);
+	tcase_add_test(tc_ifinfo, getifdata_skips_matching_entries_with_null_ifa_addr);
+	tcase_add_test(tc_ifinfo, getiflist_bsd_uses_maxbw_override_when_getting_speed);
+#endif
 	suite_add_tcase(s, tc_ifinfo);
 }
