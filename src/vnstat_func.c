@@ -1043,7 +1043,16 @@ void handleremoveinterface(const PARAMS *p)
 		exit(EXIT_FAILURE);
 	}
 
+	if (isifacemergeparam(p->interface)) {
+		printf("Error: Interface merge and wildcard syntax is not supported for this option.\n");
+		exit(EXIT_FAILURE);
+	}
+
+	db_errcode = 0;
 	if (!db_getinterfacecountbyname(p->interface)) {
+		if (db_errcode) {
+			exit(EXIT_FAILURE);
+		}
 		printf("Error: Interface \"%s\" not found in database.\n", p->interface);
 		exit(EXIT_FAILURE);
 	}
@@ -1090,13 +1099,31 @@ void handlerenameinterface(const PARAMS *p)
 		exit(EXIT_FAILURE);
 	}
 
+	if (isifacemergeparam(p->interface)) {
+		printf("Error: Interface merge and wildcard syntax is not supported for this option.\n");
+		exit(EXIT_FAILURE);
+	}
+
+	if (isifacemergeparam(p->newifname)) {
+		printf("Error: Interface merge and wildcard syntax is not supported for this option.\n");
+		exit(EXIT_FAILURE);
+	}
+
+	db_errcode = 0;
 	if (!db_getinterfacecountbyname(p->interface)) {
+		if (db_errcode) {
+			exit(EXIT_FAILURE);
+		}
 		printf("Error: Interface \"%s\" not found in database.\n", p->interface);
 		exit(EXIT_FAILURE);
 	}
 
+	db_errcode = 0;
 	if (db_getinterfacecountbyname(p->newifname)) {
 		printf("Error: Interface \"%s\" already exists in database.\n", p->newifname);
+		exit(EXIT_FAILURE);
+	}
+	if (db_errcode) {
 		exit(EXIT_FAILURE);
 	}
 
@@ -1133,6 +1160,11 @@ void handleaddinterface(PARAMS *p)
 
 	if (p->defaultiface) {
 		printf("Error: An interface needs to be explicitly specified for --add.\n");
+		exit(EXIT_FAILURE);
+	}
+
+	if (isifacemergeparam(p->interface)) {
+		printf("Error: Interface merge and wildcard syntax is not supported for this option.\n");
 		exit(EXIT_FAILURE);
 	}
 
@@ -1194,7 +1226,16 @@ void handlesetalias(const PARAMS *p)
 		exit(EXIT_FAILURE);
 	}
 
+	if (isifacemergeparam(p->interface)) {
+		printf("Error: Interface merge and wildcard syntax is not supported for this option.\n");
+		exit(EXIT_FAILURE);
+	}
+
+	db_errcode = 0;
 	if (!db_getinterfacecountbyname(p->interface)) {
+		if (db_errcode) {
+			exit(EXIT_FAILURE);
+		}
 		printf("Error: Interface \"%s\" not found in database.\n", p->interface);
 		exit(EXIT_FAILURE);
 	}

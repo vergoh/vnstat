@@ -4,6 +4,80 @@
 #include "cfg.h"
 #include "dbsql.h"
 #include "cli_tests.h"
+#include <sys/wait.h>
+
+enum {
+	MUTATION_HANDLER_REMOVE = 1,
+	MUTATION_HANDLER_RENAME,
+	MUTATION_HANDLER_ADD,
+	MUTATION_HANDLER_SETALIAS
+};
+
+static void break_interface_count_query(void)
+{
+	int ret;
+
+	ret = db_exec("PRAGMA foreign_keys = OFF");
+	ck_assert_int_eq(ret, 1);
+	ret = db_exec("ALTER TABLE interface RENAME TO interface_real");
+	ck_assert_int_eq(ret, 1);
+	ret = db_exec("CREATE VIEW interface AS SELECT id, name, alias, active, created, updated, rxcounter, txcounter, rxtotal, txtotal FROM interface_real WHERE abs(-9223372036854775808)");
+	ck_assert_int_eq(ret, 1);
+}
+
+static int capture_mutation_handler(const int which, PARAMS *p, char *buf, const size_t buflen)
+{
+	int pipefd[2], status;
+	pid_t pid;
+	ssize_t nread;
+	size_t total = 0;
+
+	ck_assert_int_eq(pipe(pipefd), 0);
+	pid = fork();
+	ck_assert_int_ge(pid, 0);
+
+	if (pid == 0) {
+		close(pipefd[0]);
+		if (pipefd[1] != STDOUT_FILENO) {
+			dup2(pipefd[1], STDOUT_FILENO);
+			close(pipefd[1]);
+		}
+		switch (which) {
+			case MUTATION_HANDLER_REMOVE:
+				handleremoveinterface(p);
+				break;
+			case MUTATION_HANDLER_RENAME:
+				handlerenameinterface(p);
+				break;
+			case MUTATION_HANDLER_ADD:
+				handleaddinterface(p);
+				break;
+			case MUTATION_HANDLER_SETALIAS:
+				handlesetalias(p);
+				break;
+			default:
+				_exit(99);
+		}
+		_exit(0);
+	}
+
+	close(pipefd[1]);
+	buf[0] = '\0';
+	while (total + 1 < buflen) {
+		nread = read(pipefd[0], buf + total, buflen - 1 - total);
+		if (nread <= 0) {
+			break;
+		}
+		total += (size_t)nread;
+	}
+	buf[total] = '\0';
+	close(pipefd[0]);
+	ck_assert_int_eq(waitpid(pid, &status, 0), pid);
+	if (WIFEXITED(status)) {
+		return WEXITSTATUS(status);
+	}
+	return -1;
+}
 
 START_TEST(vnstat_can_init_params)
 {
@@ -514,6 +588,300 @@ START_TEST(vnstat_handleaddinterface_can_also_set_alias_after_adding_interface)
 	ret = db_getinterfaceinfo("newiface", &info);
 	ck_assert_int_eq(ret, 1);
 	ck_assert_str_eq(info.alias, "The Interface");
+}
+END_TEST
+
+START_TEST(vnstat_handleaddinterface_exits_if_interface_uses_merge_syntax)
+{
+	int ret;
+	PARAMS p;
+
+	initparams(&p);
+	p.addiface = 1;
+	p.defaultiface = 0;
+	p.force = 1;
+	cfg.spacecheck = 0;
+	strncpy_nt(p.interface, "eth0+eth1", MAXIFPARAMLEN);
+
+	ret = db_open_rw(1);
+	ck_assert_int_eq(ret, 1);
+
+	suppress_output();
+	handleaddinterface(&p);
+}
+END_TEST
+
+START_TEST(vnstat_handleaddinterface_exits_if_interface_uses_star_wildcard)
+{
+	int ret;
+	PARAMS p;
+
+	initparams(&p);
+	p.addiface = 1;
+	p.defaultiface = 0;
+	p.force = 1;
+	cfg.spacecheck = 0;
+	strncpy_nt(p.interface, "zzz*", MAXIFPARAMLEN);
+
+	ret = db_open_rw(1);
+	ck_assert_int_eq(ret, 1);
+
+	suppress_output();
+	handleaddinterface(&p);
+}
+END_TEST
+
+START_TEST(vnstat_handleaddinterface_exits_if_interface_uses_percent_wildcard)
+{
+	int ret;
+	PARAMS p;
+
+	initparams(&p);
+	p.addiface = 1;
+	p.defaultiface = 0;
+	p.force = 1;
+	cfg.spacecheck = 0;
+	strncpy_nt(p.interface, "zzz%", MAXIFPARAMLEN);
+
+	ret = db_open_rw(1);
+	ck_assert_int_eq(ret, 1);
+
+	suppress_output();
+	handleaddinterface(&p);
+}
+END_TEST
+
+START_TEST(vnstat_handlerenameinterface_exits_if_new_interface_name_uses_merge_syntax)
+{
+	int ret;
+	PARAMS p;
+
+	initparams(&p);
+	p.renameiface = 1;
+	p.defaultiface = 0;
+	p.force = 1;
+	strncpy_nt(p.interface, "oldname", MAXIFLEN);
+	strncpy_nt(p.newifname, "eth0+eth1", MAXIFLEN);
+
+	ret = db_open_rw(1);
+	ck_assert_int_eq(ret, 1);
+
+	ret = db_addinterface("oldname");
+	ck_assert_int_eq(ret, 1);
+
+	suppress_output();
+	handlerenameinterface(&p);
+}
+END_TEST
+
+START_TEST(vnstat_handlerenameinterface_exits_if_new_interface_name_uses_star_wildcard)
+{
+	int ret;
+	PARAMS p;
+
+	initparams(&p);
+	p.renameiface = 1;
+	p.defaultiface = 0;
+	p.force = 1;
+	strncpy_nt(p.interface, "oldname", MAXIFLEN);
+	strncpy_nt(p.newifname, "zzz*", MAXIFLEN);
+
+	ret = db_open_rw(1);
+	ck_assert_int_eq(ret, 1);
+
+	ret = db_addinterface("oldname");
+	ck_assert_int_eq(ret, 1);
+
+	suppress_output();
+	handlerenameinterface(&p);
+}
+END_TEST
+
+START_TEST(vnstat_handlerenameinterface_exits_if_new_interface_name_uses_percent_wildcard)
+{
+	int ret;
+	PARAMS p;
+
+	initparams(&p);
+	p.renameiface = 1;
+	p.defaultiface = 0;
+	p.force = 1;
+	strncpy_nt(p.interface, "oldname", MAXIFLEN);
+	strncpy_nt(p.newifname, "zzz%", MAXIFLEN);
+
+	ret = db_open_rw(1);
+	ck_assert_int_eq(ret, 1);
+
+	ret = db_addinterface("oldname");
+	ck_assert_int_eq(ret, 1);
+
+	suppress_output();
+	handlerenameinterface(&p);
+}
+END_TEST
+
+START_TEST(vnstat_handlerenameinterface_exits_if_current_interface_uses_merge_syntax)
+{
+	int ret, status;
+	PARAMS p;
+	char buffer[2048];
+
+	initparams(&p);
+	p.renameiface = 1;
+	p.defaultiface = 0;
+	p.force = 1;
+	strncpy_nt(p.interface, "eth0+eth1", MAXIFPARAMLEN);
+	strncpy_nt(p.newifname, "combined", MAXIFLEN);
+
+	ret = db_open_rw(1);
+	ck_assert_int_eq(ret, 1);
+	ret = db_addinterface("eth0");
+	ck_assert_int_eq(ret, 1);
+	ret = db_addinterface("eth1");
+	ck_assert_int_eq(ret, 1);
+
+	status = capture_mutation_handler(MUTATION_HANDLER_RENAME, &p, buffer, sizeof(buffer));
+	ck_assert_int_eq(status, 1);
+	ck_assert_msg(strstr(buffer, "not found") == NULL, "rename treated merge syntax as a missing interface:\n%s", buffer);
+	ck_assert_msg(strstr(buffer, "failed") == NULL, "rename attempted a literal merge name:\n%s", buffer);
+	ck_assert_msg(strstr(buffer, "merge") != NULL || strstr(buffer, "wildcard") != NULL, "expected merge/wildcard rejection in output:\n%s", buffer);
+	ck_assert_int_eq((int)db_getinterfacecount(), 2);
+}
+END_TEST
+
+START_TEST(vnstat_handleremoveinterface_exits_if_interface_uses_merge_syntax)
+{
+	int ret, status;
+	PARAMS p;
+	char buffer[2048];
+
+	initparams(&p);
+	p.removeiface = 1;
+	p.defaultiface = 0;
+	p.force = 1;
+	strncpy_nt(p.interface, "eth0+eth1", MAXIFPARAMLEN);
+
+	ret = db_open_rw(1);
+	ck_assert_int_eq(ret, 1);
+	ret = db_addinterface("eth0");
+	ck_assert_int_eq(ret, 1);
+	ret = db_addinterface("eth1");
+	ck_assert_int_eq(ret, 1);
+
+	status = capture_mutation_handler(MUTATION_HANDLER_REMOVE, &p, buffer, sizeof(buffer));
+	ck_assert_int_eq(status, 1);
+	ck_assert_msg(strstr(buffer, "not found") == NULL, "remove treated merge syntax as a missing interface:\n%s", buffer);
+	ck_assert_msg(strstr(buffer, "Removing interface") == NULL, "remove attempted a literal merge name:\n%s", buffer);
+	ck_assert_msg(strstr(buffer, "merge") != NULL || strstr(buffer, "wildcard") != NULL, "expected merge/wildcard rejection in output:\n%s", buffer);
+	ck_assert_int_eq((int)db_getinterfacecount(), 2);
+}
+END_TEST
+
+START_TEST(vnstat_handlesetalias_exits_if_interface_uses_merge_syntax)
+{
+	int ret, status;
+	PARAMS p;
+	char buffer[2048];
+	interfaceinfo info;
+
+	initparams(&p);
+	p.setalias = 1;
+	p.defaultiface = 0;
+	strncpy_nt(p.interface, "eth0+eth1", MAXIFPARAMLEN);
+	strncpy_nt(p.alias, "Combined", 32);
+
+	ret = db_open_rw(1);
+	ck_assert_int_eq(ret, 1);
+	ret = db_addinterface("eth0");
+	ck_assert_int_eq(ret, 1);
+	ret = db_addinterface("eth1");
+	ck_assert_int_eq(ret, 1);
+
+	status = capture_mutation_handler(MUTATION_HANDLER_SETALIAS, &p, buffer, sizeof(buffer));
+	ck_assert_int_eq(status, 1);
+	ck_assert_msg(strstr(buffer, "not found") == NULL, "setalias treated merge syntax as a missing interface:\n%s", buffer);
+	ck_assert_msg(strstr(buffer, "alias failed") == NULL, "setalias attempted a literal merge name:\n%s", buffer);
+	ck_assert_msg(strstr(buffer, "merge") != NULL || strstr(buffer, "wildcard") != NULL, "expected merge/wildcard rejection in output:\n%s", buffer);
+
+	ret = db_getinterfaceinfo("eth0", &info);
+	ck_assert_int_eq(ret, 1);
+	ck_assert_str_eq(info.alias, "");
+}
+END_TEST
+
+START_TEST(vnstat_handleremoveinterface_does_not_report_not_found_on_database_error)
+{
+	int ret, status;
+	PARAMS p;
+	char buffer[2048];
+
+	initparams(&p);
+	p.removeiface = 1;
+	p.defaultiface = 0;
+	p.force = 1;
+	strncpy_nt(p.interface, "eth0", MAXIFLEN);
+
+	ret = db_open_rw(1);
+	ck_assert_int_eq(ret, 1);
+	ret = db_addinterface("eth0");
+	ck_assert_int_eq(ret, 1);
+	break_interface_count_query();
+
+	status = capture_mutation_handler(MUTATION_HANDLER_REMOVE, &p, buffer, sizeof(buffer));
+	ck_assert_int_eq(status, 1);
+	ck_assert_msg(strstr(buffer, "not found") == NULL, "database error was reported as a missing interface:\n%s", buffer);
+	ck_assert_msg(strstr(buffer, "Failed to get interface count") != NULL, "expected database error in output:\n%s", buffer);
+}
+END_TEST
+
+START_TEST(vnstat_handlerenameinterface_does_not_report_not_found_on_database_error)
+{
+	int ret, status;
+	PARAMS p;
+	char buffer[2048];
+
+	initparams(&p);
+	p.renameiface = 1;
+	p.defaultiface = 0;
+	p.force = 1;
+	strncpy_nt(p.interface, "eth0", MAXIFLEN);
+	strncpy_nt(p.newifname, "eth1", MAXIFLEN);
+
+	ret = db_open_rw(1);
+	ck_assert_int_eq(ret, 1);
+	ret = db_addinterface("eth0");
+	ck_assert_int_eq(ret, 1);
+	break_interface_count_query();
+
+	status = capture_mutation_handler(MUTATION_HANDLER_RENAME, &p, buffer, sizeof(buffer));
+	ck_assert_int_eq(status, 1);
+	ck_assert_msg(strstr(buffer, "not found") == NULL, "database error was reported as a missing interface:\n%s", buffer);
+	ck_assert_msg(strstr(buffer, "Failed to get interface count") != NULL, "expected database error in output:\n%s", buffer);
+}
+END_TEST
+
+START_TEST(vnstat_handlesetalias_does_not_report_not_found_on_database_error)
+{
+	int ret, status;
+	PARAMS p;
+	char buffer[2048];
+
+	initparams(&p);
+	p.setalias = 1;
+	p.defaultiface = 0;
+	strncpy_nt(p.interface, "eth0", MAXIFLEN);
+	strncpy_nt(p.alias, "The Internet", 32);
+
+	ret = db_open_rw(1);
+	ck_assert_int_eq(ret, 1);
+	ret = db_addinterface("eth0");
+	ck_assert_int_eq(ret, 1);
+	break_interface_count_query();
+
+	status = capture_mutation_handler(MUTATION_HANDLER_SETALIAS, &p, buffer, sizeof(buffer));
+	ck_assert_int_eq(status, 1);
+	ck_assert_msg(strstr(buffer, "not found") == NULL, "database error was reported as a missing interface:\n%s", buffer);
+	ck_assert_msg(strstr(buffer, "Failed to get interface count") != NULL, "expected database error in output:\n%s", buffer);
 }
 END_TEST
 
@@ -1967,6 +2335,18 @@ void add_cli_tests(Suite *s)
 	tcase_add_test(tc_cli, vnstat_handlesetalias_sets_alias);
 	tcase_add_test(tc_cli, vnstat_handlesetalias_clears_alias);
 	tcase_add_test(tc_cli, vnstat_handleaddinterface_can_also_set_alias_after_adding_interface);
+	tcase_add_exit_test(tc_cli, vnstat_handleaddinterface_exits_if_interface_uses_merge_syntax, 1);
+	tcase_add_exit_test(tc_cli, vnstat_handleaddinterface_exits_if_interface_uses_star_wildcard, 1);
+	tcase_add_exit_test(tc_cli, vnstat_handleaddinterface_exits_if_interface_uses_percent_wildcard, 1);
+	tcase_add_exit_test(tc_cli, vnstat_handlerenameinterface_exits_if_new_interface_name_uses_merge_syntax, 1);
+	tcase_add_exit_test(tc_cli, vnstat_handlerenameinterface_exits_if_new_interface_name_uses_star_wildcard, 1);
+	tcase_add_exit_test(tc_cli, vnstat_handlerenameinterface_exits_if_new_interface_name_uses_percent_wildcard, 1);
+	tcase_add_test(tc_cli, vnstat_handlerenameinterface_exits_if_current_interface_uses_merge_syntax);
+	tcase_add_test(tc_cli, vnstat_handleremoveinterface_exits_if_interface_uses_merge_syntax);
+	tcase_add_test(tc_cli, vnstat_handlesetalias_exits_if_interface_uses_merge_syntax);
+	tcase_add_test(tc_cli, vnstat_handleremoveinterface_does_not_report_not_found_on_database_error);
+	tcase_add_test(tc_cli, vnstat_handlerenameinterface_does_not_report_not_found_on_database_error);
+	tcase_add_test(tc_cli, vnstat_handlesetalias_does_not_report_not_found_on_database_error);
 	tcase_add_exit_test(tc_cli, vnstat_handletrafficmeters_exits_when_interface_is_not_available, 1);
 	tcase_add_exit_test(tc_cli, vnstat_handletrafficmeters_exits_when_interface_is_not_available_with_configuration_tips, 1);
 	tcase_add_exit_test(tc_cli, vnstat_handletrafficmeters_exits_when_specific_interface_is_not_available, 1);
