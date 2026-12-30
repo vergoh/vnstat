@@ -40,6 +40,8 @@
    - Image output could read uninitialized memory or copy past a date buffer
      when HeaderFormat, DayFormat, MonthFormat or TopFormat expanded beyond
      the defined buffer sizes
+   - --merge could leave the destination database with an open transaction
+     or an empty destination interface after a failed merge
  - New
    - Add support for suffix wildcards to the interface merge syntax
    - Support aliases with optional wildcards in interface merge syntax when

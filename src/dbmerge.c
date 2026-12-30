@@ -1,27 +1,38 @@
 #include "common.h"
 #include "dbsql.h"
-#include "fs.h"
 #include "iflist.h"
 #include "dbmerge.h"
 
+static void dbmerge_print_dstdb_open_error(const char *dstdbfile)
+{
+	if (db_errcode) {
+		printf("Error: Failed to open destination database \"%s\": %s\n", dstdbfile, sqlite3_errstr(db_errcode));
+	} else if (errno != 0) {
+		printf("Error: Failed to open destination database \"%s\": %s\n", dstdbfile, strerror(errno));
+	} else {
+		printf("Error: Failed to open destination database \"%s\".\n", dstdbfile);
+	}
+}
+
 int dbmerge(const char *srcdbfile, const char *srciface, const char *dstdbfile, const char *dstiface, const int execute)
 {
-	int newdb = 0, i = 0, result = 0;
+	int newdb = 0, i = 0, result = 0, ret = 0;
 	size_t maxlen = 11; // strlen("Destination") by default as it's the longest header
 	iflist *srcdbifl = NULL, *dstdbifl = NULL, *dbifl_i = NULL;
 	sqlite3 *srcdb = NULL, *dstdb = NULL;
+	struct stat dststat;
 
 	if (!db_open_filename(srcdbfile, 0, 1)) {
 		return 0;
 	}
+	srcdb = db;
 
 	printf("     Source: %s\n", srcdbfile);
 
 	if (strlen(srciface) > 0) {
 		if (!db_getinterfacecountbyname(srciface)) {
 			printf("Error: Source interface \"%s\" not found in source database.\n", srciface);
-			db_close();
-			return 0;
+			goto cleanup;
 		} else {
 			if (strlen(srciface) > maxlen) {
 				maxlen = strlen(srciface);
@@ -30,8 +41,7 @@ int dbmerge(const char *srcdbfile, const char *srciface, const char *dstdbfile, 
 	} else {
 		if (db_getiflist(&srcdbifl) <= 0) {
 			printf("Error: Source database \"%s\" has no interfaces.\n", srcdbfile);
-			db_close();
-			return 0;
+			goto cleanup;
 		} else {
 			dbifl_i = srcdbifl;
 			while (dbifl_i != NULL) {
@@ -43,41 +53,47 @@ int dbmerge(const char *srcdbfile, const char *srciface, const char *dstdbfile, 
 		}
 	}
 	if (!execute) {
+		db = srcdb;
 		db_close();
+		srcdb = NULL;
 	} else {
-		srcdb = db;
 		db = NULL;
 	}
 
-	if (!fileexists(dstdbfile)) {
+	if (stat(dstdbfile, &dststat) != 0) {
+		if (errno == ENOENT) {
+			newdb = 1;
+		} else {
+			printf("Error: Failed to inspect destination database \"%s\": %s\n", dstdbfile, strerror(errno));
+			goto cleanup;
+		}
+	} else if (dststat.st_size == 0) {
 		newdb = 1;
 	}
 
 	if (!newdb) {
 		if (!db_open_filename(dstdbfile, 0, !execute)) {
-			printf("Error: Failed to open destination database \"%s\": %s\n", dstdbfile, strerror(errno));
-			iflistfree(&srcdbifl);
-			return 0;
+			dbmerge_print_dstdb_open_error(dstdbfile);
+			if (db != NULL && db != srcdb) {
+				dstdb = db;
+			}
+			goto cleanup;
 		}
 		dstdb = db;
 		if (db_getiflist(&dstdbifl) < 0) {
-			db_close();
-			return 0;
+			goto cleanup;
 		}
 	} else if (execute) {
 		if (!db_open_filename(dstdbfile, 1, 0)) {
-			printf("Error: Failed to open destination database \"%s\": %s\n", dstdbfile, strerror(errno));
-			iflistfree(&srcdbifl);
-			db = srcdb;
-			db_close();
-			return 0;
+			dbmerge_print_dstdb_open_error(dstdbfile);
+			if (db != NULL && db != srcdb) {
+				dstdb = db;
+			}
+			goto cleanup;
 		}
 		dstdb = db;
 		if (db_getiflist(&dstdbifl) < 0) {
-			db_close();
-			db = srcdb;
-			db_close();
-			return 0;
+			goto cleanup;
 		}
 	}
 
@@ -136,11 +152,6 @@ int dbmerge(const char *srcdbfile, const char *srciface, const char *dstdbfile, 
 		}
 	}
 
-	iflistfree(&srcdbifl);
-	iflistfree(&dstdbifl);
-	db = dstdb;
-	db_close();
-
 	if (!execute) {
 		printf("\nSource database will not be modified.\n");
 		if (newdb) {
@@ -149,18 +160,30 @@ int dbmerge(const char *srcdbfile, const char *srciface, const char *dstdbfile, 
 			printf("It's recommended to take a backup of the destination database as the merge operation cannot be reversed.\n");
 		}
 		printf("Add --force once ready to execute the merge.\n");
+		ret = 1;
+	} else if (result) {
+		printf("\nMerge complete successfully.\n");
+		ret = 1;
 	} else {
-		db = srcdb;
-		db_close();
-		if (result) {
-			printf("\nMerge complete successfully.\n");
-		} else {
-			printf("\nMerge failed.\n");
-			return 0;
-		}
+		printf("\nMerge failed.\n");
 	}
 
-	return 1;
+cleanup:
+	iflistfree(&srcdbifl);
+	iflistfree(&dstdbifl);
+	if (dstdb != NULL) {
+		db = dstdb;
+		db_close();
+		dstdb = NULL;
+	}
+	if (srcdb != NULL) {
+		db = srcdb;
+		db_close();
+		srcdb = NULL;
+	}
+	db = NULL;
+
+	return ret;
 }
 
 int mergeinterface(sqlite3 *srcdb, const char *srciface, sqlite3 *dstdb, const char *dstiface)
@@ -181,18 +204,20 @@ int mergeinterface(sqlite3 *srcdb, const char *srciface, sqlite3 *dstdb, const c
 	}
 
 	db = dstdb;
+	if (!db_begintransaction()) {
+		return 0;
+	}
+
 	dstifaceid = db_getinterfaceid(dstiface, 1);
 	if (dstifaceid == 0) {
 		printf("Error: Failed to get interface id for destination interface \"%s\".\n", dstiface);
+		db_rollbacktransaction();
 		return 0;
 	}
 
 	if (!db_getinterfaceinfo(dstiface, &dstifinfo)) {
 		printf("Error: Failed to get interface information for destination interface \"%s\".\n", dstiface);
-		return 0;
-	}
-
-	if (!db_begintransaction()) {
+		db_rollbacktransaction();
 		return 0;
 	}
 
@@ -232,6 +257,7 @@ int mergeinterface(sqlite3 *srcdb, const char *srciface, sqlite3 *dstdb, const c
 		db = srcdb;
 		if (!db_getdata(&datalist, &datainfo, srciface, datatables[i], 0)) {
 			printf("Error: Failed to fetch %s data for source interface \"%s\".\n", datatables[i], srciface);
+			db = dstdb;
 			db_rollbacktransaction();
 			return 0;
 		}
