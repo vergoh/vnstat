@@ -60,6 +60,11 @@
      a comma
    - Default --xml and --xml s output included month, day and time in yearly
      entries instead of the year only date used by --xml y
+   - vnstat -l left the terminal cursor hidden and skipped the summary when
+     stopped with SIGTERM or SIGHUP, could undercount the runtime and inflate
+     average rates after a completed sample and printed the error onto the
+     live status line without the summary if the monitored interface
+     disappeared
  - New
    - Add support for suffix wildcards to the interface merge syntax
    - Support aliases with optional wildcards in interface merge syntax when

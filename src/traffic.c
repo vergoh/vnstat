@@ -4,6 +4,44 @@
 #include "dbjson.h"
 #include "traffic.h"
 
+static uint64_t livetrafficnow(void)
+{
+	struct timespec ts;
+
+#if defined(CLOCK_MONOTONIC)
+	if (clock_gettime(CLOCK_MONOTONIC, &ts) == 0) {
+		return (uint64_t)ts.tv_sec;
+	}
+#endif
+	return (uint64_t)time(NULL);
+}
+
+static uint64_t livetrafficelapsed(const uint64_t start)
+{
+	uint64_t now = livetrafficnow();
+
+	if (now < start) {
+		return 0;
+	}
+	return now - start;
+}
+
+static void livetrafficsetsigs(void)
+{
+	struct sigaction sa;
+
+	memset(&sa, 0, sizeof(sa));
+	sa.sa_handler = sighandler;
+	sigemptyset(&sa.sa_mask);
+	sa.sa_flags = 0;
+
+	intsignal = 0;
+	if (sigaction(SIGINT, &sa, NULL) == -1 || sigaction(SIGTERM, &sa, NULL) == -1 || sigaction(SIGHUP, &sa, NULL) == -1) {
+		perror("signal");
+		exit(EXIT_FAILURE);
+	}
+}
+
 void trafficmeter(const char *iface, unsigned int sampletime)
 {
 	/* received bytes packets errs drop fifo frame compressed multicast */
@@ -129,7 +167,7 @@ void livetrafficmeter(const char *iface, const int mode)
 	uint64_t rxpmin, txpmin, rxpmax, txpmax;
 	uint64_t rxmin, txmin, rxmax, txmax;
 	uint64_t index = 1;
-	int ratewidth, ppswidth, paddingwidth, json = 0, spin_i = 0;
+	int ratewidth, ppswidth, paddingwidth, json = 0, spin_i = 0, sleepinterrupted = 0, ifacelost = 0, prevdisableprinte;
 	char buffer[256], buffer2[256], spin_c = ' ';
 	const char *spinner = "|/-\\";
 	IFINFO previnfo;
@@ -147,11 +185,7 @@ void livetrafficmeter(const char *iface, const int mode)
 	}
 
 	/* enable signal trap */
-	intsignal = 0;
-	if (signal(SIGINT, sighandler) == SIG_ERR) {
-		perror("signal");
-		exit(EXIT_FAILURE);
-	}
+	livetrafficsetsigs();
 
 	/* set some defaults */
 	rxtotal = txtotal = rxptotal = txptotal = rxpmax = txpmax = 0;
@@ -159,7 +193,7 @@ void livetrafficmeter(const char *iface, const int mode)
 	rxmax = txmax = 0;
 	timeslept = 0;
 
-	timespent = (uint64_t)time(NULL);
+	timespent = livetrafficnow();
 
 	/* read /proc/net/dev and get values to the first list */
 	if (!getifinfo(iface)) {
@@ -192,17 +226,18 @@ void livetrafficmeter(const char *iface, const int mode)
 	/* loop until user gets bored */
 	while (intsignal == 0) {
 
-		timeslept = (uint64_t)time(NULL);
+		timeslept = livetrafficnow();
 
 #ifndef CHECK_VNSTAT
 		/* wait 2 seconds for more traffic */
 		sleep(LIVETIME);
 #endif
 
-		timeslept = (uint64_t)time(NULL) - timeslept;
+		timeslept = livetrafficelapsed(timeslept);
 
 		/* break loop without calculations because sleep was probably interrupted */
 		if (intsignal) {
+			sleepinterrupted = 1;
 			break;
 		}
 
@@ -213,11 +248,14 @@ void livetrafficmeter(const char *iface, const int mode)
 		previnfo.txp = ifinfo.txp;
 
 		/* read those values again... */
+		prevdisableprinte = disableprinte;
+		disableprinte = 1;
 		if (!getifinfo(iface)) {
-			cursorshow();
-			printf("Error: Interface \"%s\" not available, exiting.\n", iface);
-			exit(EXIT_FAILURE);
+			disableprinte = prevdisableprinte;
+			ifacelost = 1;
+			break;
 		}
+		disableprinte = prevdisableprinte;
 
 		/* calculate traffic and packets seen between updates */
 		rx = countercalc(&previnfo.rx, &ifinfo.rx, ifinfo.is64bit);
@@ -289,7 +327,7 @@ void livetrafficmeter(const char *iface, const int mode)
 			}
 		} else {
 			printf("{\"index\":%" PRIu64 ",", index);
-			printf("\"seconds\":%" PRIu64 ",", (uint64_t)time(NULL) - timespent);
+			printf("\"seconds\":%" PRIu64 ",", livetrafficelapsed(timespent));
 			printf("\"rx\":{");
 			printf("\"ratestring\":\"%s\",", gettrafficrate(rx, LIVETIME, 0));
 			printf("\"bytespersecond\":%" PRIu64 ",", (uint64_t)(rx / LIVETIME));
@@ -316,7 +354,14 @@ void livetrafficmeter(const char *iface, const int mode)
 #endif
 	}
 
-	timespent = (uint64_t)time(NULL) - timespent - timeslept;
+	timespent = livetrafficelapsed(timespent);
+	if (sleepinterrupted) {
+		if (timespent >= timeslept) {
+			timespent -= timeslept;
+		} else {
+			timespent = 0;
+		}
+	}
 
 #ifdef CHECK_VNSTAT
 	timespent = 10;
@@ -324,6 +369,9 @@ void livetrafficmeter(const char *iface, const int mode)
 
 	if (!json) {
 		cursorshow();
+		if (ifacelost) {
+			printf("\nError: Interface \"%s\" not available, exiting.\n", iface);
+		}
 		printf("\n\n");
 	}
 
@@ -383,5 +431,9 @@ void livetrafficmeter(const char *iface, const int mode)
 		printf("\"maxpackets\":%" PRIu64 ",", txpmax);
 		printf("\"minpackets\":%" PRIu64 "", txpmin);
 		printf("}}\n");
+	}
+
+	if (ifacelost) {
+		exit(EXIT_FAILURE);
 	}
 }
