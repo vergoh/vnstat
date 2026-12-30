@@ -21,7 +21,8 @@ static void break_interface_count_query(void)
 	ck_assert_int_eq(ret, 1);
 	ret = db_exec("ALTER TABLE interface RENAME TO interface_real");
 	ck_assert_int_eq(ret, 1);
-	ret = db_exec("CREATE VIEW interface AS SELECT id, name, alias, active, created, updated, rxcounter, txcounter, rxtotal, txtotal FROM interface_real WHERE abs(-9223372036854775808)");
+	/* SQLite before 3.7.11 can ignore abs(INT64_MIN) overflow in a WHERE clause */
+	ret = db_exec("CREATE VIEW interface AS SELECT id, name, alias, active, created, updated, rxcounter, txcounter, rxtotal, txtotal FROM interface_real WHERE (SELECT abs(-9223372036854775808))");
 	ck_assert_int_eq(ret, 1);
 }
 

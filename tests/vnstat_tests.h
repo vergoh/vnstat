@@ -2,6 +2,9 @@
 #define VNSTAT_TESTS_H
 
 #include <check.h>
+#include <inttypes.h>
+#include <stdint.h>
+#include <string.h>
 
 extern int output_suppressed;
 
@@ -47,28 +50,71 @@ uint64_t get_timestamp(const int year, const int month, const int day, const int
 #define linuxonly_exit
 #endif
 
-/* for compatibility with older check framework versions */
-#ifndef ck_assert_int_ge
+/* Check 0.9.8 evaluates assertion macro arguments twice, which breaks
+ * expressions with side effects such as waitpid(), sqlite3_step() and
+ * functions that append to an output list. Evaluate each argument once. */
+#ifdef _ck_assert_int
+#undef _ck_assert_int
+#endif
+#define _ck_assert_int(X, OP, Y) do { \
+	intmax_t _ck_x = (X); \
+	intmax_t _ck_y = (Y); \
+	ck_assert_msg(_ck_x OP _ck_y, "Assertion '%s %s %s' failed: %s==%"PRIdMAX", %s==%"PRIdMAX, #X, #OP, #Y, #X, _ck_x, #Y, _ck_y); \
+} while (0)
+
+#ifdef ck_assert_int_eq
+#undef ck_assert_int_eq
+#endif
+#define ck_assert_int_eq(X, Y) _ck_assert_int(X, ==, Y)
+
+#ifdef ck_assert_int_ne
+#undef ck_assert_int_ne
+#endif
+#define ck_assert_int_ne(X, Y) _ck_assert_int(X, !=, Y)
+
+#ifdef ck_assert_int_ge
+#undef ck_assert_int_ge
+#endif
 #define ck_assert_int_ge(X, Y) _ck_assert_int(X, >=, Y)
-#endif
 
-#ifndef ck_assert_int_gt
+#ifdef ck_assert_int_gt
+#undef ck_assert_int_gt
+#endif
 #define ck_assert_int_gt(X, Y) _ck_assert_int(X, >, Y)
-#endif
 
-#ifndef ck_assert_int_le
+#ifdef ck_assert_int_le
+#undef ck_assert_int_le
+#endif
 #define ck_assert_int_le(X, Y) _ck_assert_int(X, <=, Y)
-#endif
 
-#ifndef ck_assert_int_lt
-#define ck_assert_int_lt(X, Y) _ck_assert_int(X, <, Y)
+#ifdef ck_assert_int_lt
+#undef ck_assert_int_lt
 #endif
+#define ck_assert_int_lt(X, Y) _ck_assert_int(X, <, Y)
+
+#ifdef ck_assert_str_eq
+#undef ck_assert_str_eq
+#endif
+#define ck_assert_str_eq(X, Y) do { \
+	const char *_ck_x = (X); \
+	const char *_ck_y = (Y); \
+	ck_assert_msg(strcmp(_ck_x, _ck_y) == 0, "Assertion '%s == %s' failed: %s==\"%s\", %s==\"%s\"", #X, #Y, #X, _ck_x, #Y, _ck_y); \
+} while (0)
+
+#ifdef ck_assert_str_ne
+#undef ck_assert_str_ne
+#endif
+#define ck_assert_str_ne(X, Y) do { \
+	const char *_ck_x = (X); \
+	const char *_ck_y = (Y); \
+	ck_assert_msg(strcmp(_ck_x, _ck_y) != 0, "Assertion '%s != %s' failed: %s==\"%s\", %s==\"%s\"", #X, #Y, #X, _ck_x, #Y, _ck_y); \
+} while (0)
 
 #ifndef _ck_assert_ptr
 #define _ck_assert_ptr(X, OP, Y) do { \
-  void* _ck_x = (X); \
-  void* _ck_y = (Y); \
-  ck_assert_msg(_ck_x OP _ck_y, "Assertion '"#X#OP#Y"' failed: "#X"==%p, "#Y"==%p", _ck_x, _ck_y); \
+  const void *_ck_x = (X); \
+  const void *_ck_y = (Y); \
+  ck_assert_msg(_ck_x OP _ck_y, "Assertion '%s %s %s' failed: %s==%p, %s==%p", #X, #OP, #Y, #X, _ck_x, #Y, _ck_y); \
 } while (0)
 #define ck_assert_ptr_eq(X, Y) _ck_assert_ptr(X, ==, Y)
 #define ck_assert_ptr_ne(X, Y) _ck_assert_ptr(X, !=, Y)

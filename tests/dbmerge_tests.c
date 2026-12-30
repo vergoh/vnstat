@@ -522,7 +522,7 @@ END_TEST
 
 START_TEST(dbmerge_closes_handles_when_destination_iflist_fails)
 {
-	int ret, fd_before, fd_after;
+	int ret, fd_before, fd_after, pipefd;
 	char srcfile[512], dstfile[512];
 
 	ck_assert_int_eq(clean_testdbdir(), 1);
@@ -535,10 +535,12 @@ START_TEST(dbmerge_closes_handles_when_destination_iflist_fails)
 	ck_assert_int_eq(db_exec("DROP TABLE interface"), 1);
 	ck_assert_int_eq(db_close(), 1);
 
+	/* keep stdout open so descriptor counts stay comparable across libc versions */
+	pipefd = pipe_output();
 	fd_before = count_open_fds();
-	suppress_output();
 	ret = dbmerge(srcfile, "", dstfile, "", 1);
 	fd_after = count_open_fds();
+	close(pipefd);
 
 	ck_assert_int_eq(ret, 0);
 	ck_assert_ptr_eq(db, NULL);
