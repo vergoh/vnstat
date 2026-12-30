@@ -1,6 +1,14 @@
 #include "common.h"
 #include "dbjson.h"
 
+/* JSON numbers always use '.' regardless of LC_NUMERIC */
+static void jsonprintfloat1(const double value)
+{
+	long tenths = lrint(value * 10.0);
+
+	printf("%ld.%ld", tenths / 10, labs(tenths % 10));
+}
+
 void showjson(const char *interface, const int ifcount, const char mode, const char *databegin, const char *dataend)
 {
 	interfaceinfo ifaceinfo;
@@ -137,7 +145,8 @@ void jsonpercentile(const interfaceinfo *ifaceinfo)
 	printf("\"seen\":%" PRIu32 ",", pdata.count);
 	printf("\"expected\":%" PRIu32 ",", pdata.countexpectation);
 	printf("\"missing\":%" PRIu32 ",", pdata.countexpectation - pdata.count);
-	printf("\"coverage_percentage\":%0.1f", pdata.count / (double)pdata.countexpectation * 100.0);
+	printf("\"coverage_percentage\":");
+	jsonprintfloat1(pdata.count / (double)pdata.countexpectation * 100.0);
 	printf("},");
 
 	jsonpercentileminavgmax(&pdata);
@@ -216,7 +225,8 @@ void jsonalert(const alertdata *adata, const uint64_t limit)
 	}
 	printf("\"used_percentage\":");
 	if (percentage <= 100000.0) {
-		printf("%0.1f,", percentage);
+		jsonprintfloat1(percentage);
+		printf(",");
 	} else {
 		printf("100000.0,");
 	}
@@ -224,7 +234,7 @@ void jsonalert(const alertdata *adata, const uint64_t limit)
 	if (percentage >= 100.0) {
 		printf("0.0");
 	} else {
-		printf("%0.1f", 100.0 - percentage);
+		jsonprintfloat1(100.0 - percentage);
 	}
 	printf("}");
 
@@ -248,7 +258,8 @@ void jsonalert(const alertdata *adata, const uint64_t limit)
 		}
 		printf("\"used_percentage\":");
 		if (percentage <= 100000.0) {
-			printf("%0.1f,", percentage);
+			jsonprintfloat1(percentage);
+			printf(",");
 		} else {
 			printf("100000.0,");
 		}
@@ -256,7 +267,7 @@ void jsonalert(const alertdata *adata, const uint64_t limit)
 		if (percentage >= 100.0) {
 			printf("0.0");
 		} else {
-			printf("%0.1f", 100.0 - percentage);
+			jsonprintfloat1(100.0 - percentage);
 		}
 		printf("}");
 	}
@@ -295,7 +306,8 @@ void jsonpercentilealert(const alertdata *adata, const AlertCondition condition,
 	printf("\"used_bytes_per_second\":%" PRIu64 ",", adata->used);
 	printf("\"used_percentage\":");
 	if (percentage <= 100000.0) {
-		printf("%0.1f,", percentage);
+		jsonprintfloat1(percentage);
+		printf(",");
 	} else {
 		printf("100000.0,");
 	}
@@ -303,7 +315,7 @@ void jsonpercentilealert(const alertdata *adata, const AlertCondition condition,
 	if (percentage >= 100.0) {
 		printf("0.0");
 	} else {
-		printf("%0.1f", 100.0 - percentage);
+		jsonprintfloat1(100.0 - percentage);
 	}
 	printf("},");
 
@@ -313,16 +325,21 @@ void jsonpercentilealert(const alertdata *adata, const AlertCondition condition,
 	printf("\"seen\":%" PRIu32 ",", adata->pdata.count);
 	printf("\"expected\":%" PRIu32 ",", adata->pdata.countexpectation);
 	printf("\"missing\":%" PRIu32 ",", adata->pdata.countexpectation - adata->pdata.count);
-	printf("\"coverage_percentage\":%0.1f,", adata->pdata.count / (double)adata->pdata.countexpectation * 100.0);
+	printf("\"coverage_percentage\":");
+	jsonprintfloat1(adata->pdata.count / (double)adata->pdata.countexpectation * 100.0);
+	printf(",");
 	if (condition == AC_RX) {
 		printf("\"over_limit\":%" PRIu32 ",", adata->pdata.countrxoveruserlimit);
-		printf("\"over_limit_percentage\":%0.1f", adata->pdata.countrxoveruserlimit / (double)adata->pdata.count * 100.0);
+		printf("\"over_limit_percentage\":");
+		jsonprintfloat1(adata->pdata.countrxoveruserlimit / (double)adata->pdata.count * 100.0);
 	} else if (condition == AC_TX) {
 		printf("\"over_limit\":%" PRIu32 ",", adata->pdata.counttxoveruserlimit);
-		printf("\"over_limit_percentage\":%0.1f", adata->pdata.counttxoveruserlimit / (double)adata->pdata.count * 100.0);
+		printf("\"over_limit_percentage\":");
+		jsonprintfloat1(adata->pdata.counttxoveruserlimit / (double)adata->pdata.count * 100.0);
 	} else if (condition == AC_Total) {
 		printf("\"over_limit\":%" PRIu32 ",", adata->pdata.countsumoveruserlimit);
-		printf("\"over_limit_percentage\":%0.1f", adata->pdata.countsumoveruserlimit / (double)adata->pdata.count * 100.0);
+		printf("\"over_limit_percentage\":");
+		jsonprintfloat1(adata->pdata.countsumoveruserlimit / (double)adata->pdata.count * 100.0);
 	}
 	printf("}");
 

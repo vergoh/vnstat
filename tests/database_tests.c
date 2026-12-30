@@ -594,6 +594,196 @@ START_TEST(showjson_escapes_backslash_and_control_chars_in_alias)
 }
 END_TEST
 
+static int locale_uses_comma_decimal(void)
+{
+	char formatted[16];
+
+	snprintf(formatted, sizeof(formatted), "%0.1f", 99.5);
+	return strcmp(formatted, "99,5") == 0;
+}
+
+static int try_comma_decimal_locale(const char *name)
+{
+	if (setlocale(LC_ALL, name) == NULL) {
+		return 0;
+	}
+	return locale_uses_comma_decimal();
+}
+
+static int generate_comma_decimal_locale(void)
+{
+	char localedir[256], localepath[320], cmd[640];
+	struct stat st;
+
+	create_testdir();
+	snprintf(localedir, sizeof(localedir), "%s/locale", TESTDIR);
+	if (stat(localedir, &st) != 0) {
+		if (mkdir(localedir, 0755) != 0) {
+			return 0;
+		}
+	}
+
+	snprintf(localepath, sizeof(localepath), "%s/de_DE.UTF-8", localedir);
+	if (stat(localepath, &st) != 0) {
+		if (mkdir(localepath, 0755) != 0) {
+			return 0;
+		}
+	}
+
+	snprintf(cmd, sizeof(cmd), "localedef -i de_DE -f UTF-8 '%s' >/dev/null 2>&1", localepath);
+	if (system(cmd) != 0) {
+		return 0;
+	}
+
+	setenv("LOCPATH", localedir, 1);
+	return try_comma_decimal_locale("de_DE.UTF-8");
+}
+
+static void require_comma_decimal_locale(void)
+{
+	const char *candidates[] = {
+		"de_DE.UTF-8", "de_DE.utf8", "de_DE",
+		"fi_FI.UTF-8", "fi_FI.utf8", "fi_FI",
+		"fr_FR.UTF-8", "fr_FR.utf8", "fr_FR",
+		NULL
+	};
+	int i;
+
+	for (i = 0; candidates[i] != NULL; i++) {
+		if (try_comma_decimal_locale(candidates[i])) {
+			strncpy_nt(cfg.locale, candidates[i], 32);
+			configlocale();
+			ck_assert_msg(locale_uses_comma_decimal(), "configlocale() did not keep comma decimals for %s", candidates[i]);
+			return;
+		}
+	}
+
+	if (generate_comma_decimal_locale()) {
+		strncpy_nt(cfg.locale, "de_DE.UTF-8", 32);
+		configlocale();
+		ck_assert_msg(locale_uses_comma_decimal(), "generated de_DE.UTF-8 locale did not use comma decimals");
+		return;
+	}
+
+	ck_abort_msg("need a comma-decimal locale such as de_DE.UTF-8 to verify JSON number formatting");
+}
+
+static void assert_json_percent_uses_dot(const char *json, const char *key)
+{
+	char pattern[64];
+	const char *p;
+
+	snprintf(pattern, sizeof(pattern), "\"%s\":", key);
+	p = strstr(json, pattern);
+	ck_assert_msg(p != NULL, "missing %s in JSON output:\n%s", key, json);
+	p += strlen(pattern);
+	ck_assert_msg(isdigit((unsigned char)*p), "expected numeric %s in JSON output:\n%s", key, json);
+	while (isdigit((unsigned char)*p)) {
+		p++;
+	}
+	ck_assert_msg(*p == '.', "JSON %s must use '.' as the decimal separator, got '%c' in:\n%s", key, *p, json);
+	ck_assert_msg(isdigit((unsigned char)p[1]), "JSON %s must include a decimal digit after '.', got:\n%s", key, json);
+}
+
+static void percentile_json_test_setup(void)
+{
+	uint64_t entry;
+	int ret;
+
+	entry = get_timestamp(2001, 1, 1, 0, 0);
+
+	ret = db_open_rw(1);
+	ck_assert_int_eq(ret, 1);
+	ret = db_addinterface("eth0");
+	ck_assert_int_eq(ret, 1);
+	ret = db_addtraffic_dated("eth0", 30300, 60300, entry);
+	ck_assert_int_eq(ret, 1);
+	ret = db_addtraffic_dated("eth0", 60000, 120000, entry + 300);
+	ck_assert_int_eq(ret, 1);
+	ret = db_setupdated("eth0", (time_t)(entry + 300));
+	ck_assert_int_eq(ret, 1);
+}
+
+START_TEST(showjson_percentile_uses_dot_decimals_in_comma_locale)
+{
+	char buffer[4096];
+	int ret, pipe, len;
+
+	require_comma_decimal_locale();
+	percentile_json_test_setup();
+
+	pipe = pipe_output();
+	showjson("eth0", 0, 'p', "", "");
+	fflush(stdout);
+	len = (int)read(pipe, buffer, sizeof(buffer) - 1);
+	ck_assert_int_gt(len, 1);
+	buffer[len] = '\0';
+
+	assert_json_percent_uses_dot(buffer, "coverage_percentage");
+
+	ret = db_close();
+	ck_assert_int_eq(ret, 1);
+}
+END_TEST
+
+START_TEST(showalert_json_uses_dot_decimals_in_comma_locale)
+{
+	char buffer[4096];
+	int ret, pipe, len;
+
+	require_comma_decimal_locale();
+	cfg.qmode = 10;
+
+	ret = db_open_rw(1);
+	ck_assert_int_eq(ret, 1);
+	ret = db_addinterface("eth0");
+	ck_assert_int_eq(ret, 1);
+	ret = db_addtraffic_dated("eth0", 1500, 1500, get_timestamp(2001, 1, 1, 0, 0));
+	ck_assert_int_eq(ret, 1);
+
+	pipe = pipe_output();
+	ret = showalert("eth0", AO_Always_Output, AE_Always_Exit_0, AT_Year, AC_Total, 6000);
+	ck_assert_int_eq(ret, 0);
+	fflush(stdout);
+	len = (int)read(pipe, buffer, sizeof(buffer) - 1);
+	ck_assert_int_gt(len, 1);
+	buffer[len] = '\0';
+
+	assert_json_percent_uses_dot(buffer, "used_percentage");
+	assert_json_percent_uses_dot(buffer, "remaining_percentage");
+
+	ret = db_close();
+	ck_assert_int_eq(ret, 1);
+}
+END_TEST
+
+START_TEST(showalert_json_percentile_uses_dot_decimals_in_comma_locale)
+{
+	char buffer[4096];
+	int ret, pipe, len;
+
+	require_comma_decimal_locale();
+	cfg.qmode = 10;
+	percentile_json_test_setup();
+
+	pipe = pipe_output();
+	ret = showalert("eth0", AO_Always_Output, AE_Always_Exit_0, AT_Percentile, AC_Total, 10000);
+	ck_assert_int_eq(ret, 0);
+	fflush(stdout);
+	len = (int)read(pipe, buffer, sizeof(buffer) - 1);
+	ck_assert_int_gt(len, 1);
+	buffer[len] = '\0';
+
+	assert_json_percent_uses_dot(buffer, "used_percentage");
+	assert_json_percent_uses_dot(buffer, "remaining_percentage");
+	assert_json_percent_uses_dot(buffer, "coverage_percentage");
+	assert_json_percent_uses_dot(buffer, "over_limit_percentage");
+
+	ret = db_close();
+	ck_assert_int_eq(ret, 1);
+}
+END_TEST
+
 START_TEST(database_showdb_exists_for_invalid_interface)
 {
 	int ret, i;
@@ -1816,6 +2006,9 @@ void add_database_tests(Suite *s)
 	tcase_add_test(tc_db, showxml_percentile_average_total);
 	tcase_add_test(tc_db, showjson_escapes_alias);
 	tcase_add_test(tc_db, showjson_escapes_backslash_and_control_chars_in_alias);
+	tcase_add_test(tc_db, showjson_percentile_uses_dot_decimals_in_comma_locale);
+	tcase_add_test(tc_db, showalert_json_uses_dot_decimals_in_comma_locale);
+	tcase_add_test(tc_db, showalert_json_percentile_uses_dot_decimals_in_comma_locale);
 	tcase_add_exit_test(tc_db, database_showdb_exists_for_invalid_interface, 1);
 	tcase_add_exit_test(tc_db, database_showjson_exists_for_invalid_interface, 1);
 	tcase_add_exit_test(tc_db, database_showxml_exists_for_invalid_interface, 1);

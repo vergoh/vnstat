@@ -55,6 +55,9 @@
      HourlyRate was disabled, scaled the ongoing period as a rate even when
      showing transferred bytes and could fail to draw when traffic was zero
      or only one direction had traffic
+   - JSON percentile and alert output used a locale dependent decimal
+     separator producing invalid JSON when Locale or the system locale used
+     a comma
  - New
    - Add support for suffix wildcards to the interface merge syntax
    - Support aliases with optional wildcards in interface merge syntax when
