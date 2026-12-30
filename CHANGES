@@ -17,6 +17,8 @@
      was greater than 1 and for years when MonthRotateAffectsYears was enabled,
      the ongoing month could also change at the wrong time for an hour around
      a DST change (pull request by Claniel)
+   - Image output could crash when a configured color value was shorter than six
+     hex digits or image creation failed
  - New
    - Add support for suffix wildcards to the interface merge syntax
    - Support aliases with optional wildcards in interface merge syntax when

@@ -8,7 +8,16 @@ void imageinit(IMAGECONTENT *ic, const int width, const int height)
 {
 	int rgb[3], invert = 1;
 
+	if (width <= 0 || height <= 0) {
+		fprintf(stderr, "Error: Invalid image dimensions %dx%d.\n", width, height);
+		exit(EXIT_FAILURE);
+	}
+
 	ic->im = gdImageCreate(width, height);
+	if (ic->im == NULL) {
+		fprintf(stderr, "Error: Failed to allocate image.\n");
+		exit(EXIT_FAILURE);
+	}
 
 	if (ic->invert > 0) {
 		invert = -1;
@@ -111,8 +120,8 @@ void imageinit(IMAGECONTENT *ic, const int width, const int height)
 void colorinitcheck(const char *color, const int value, const char *cfgtext, const int *rgb)
 {
 	if (value == -1) {
-		printf("Error: ImageColorAllocate failed.\n");
-		printf("       C: \"%s\" T: \"%s\" RGB: %d/%d/%d\n", color, cfgtext, rgb[0], rgb[1], rgb[2]);
+		fprintf(stderr, "Error: ImageColorAllocate failed.\n");
+		fprintf(stderr, "       C: \"%s\" T: \"%s\" RGB: %d/%d/%d\n", color, cfgtext, rgb[0], rgb[1], rgb[2]);
 		exit(EXIT_FAILURE);
 	}
 }
@@ -436,13 +445,31 @@ void layoutinit(IMAGECONTENT *ic, const char *title, const int width, const int 
 
 void hextorgb(const char *input, int *rgb)
 {
-	int offset;
+	int offset, i;
 	char hex[3], dec[4];
+
+	rgb[0] = 0;
+	rgb[1] = 0;
+	rgb[2] = 0;
+
+	if (input == NULL || input[0] == '\0') {
+		return;
+	}
 
 	if (input[0] == '#') {
 		offset = 1;
 	} else {
 		offset = 0;
+	}
+
+	if (strlen(input) < (size_t)(6 + offset)) {
+		return;
+	}
+
+	for (i = 0; i < 6; i++) {
+		if (!isxdigit((unsigned char)input[offset + i])) {
+			return;
+		}
 	}
 
 	snprintf(hex, 3, "%c%c", input[(0 + offset)], input[(1 + offset)]);

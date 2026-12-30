@@ -11,6 +11,7 @@
 #include "image_graph.h"
 #include <stdlib.h>
 #include <unistd.h>
+#include <sys/wait.h>
 
 static const int image_output_qmodes[] = {
 	1, 2, 3, 4, 5, 51, 52, 7, 8, 9, 10, 130, 131, 132
@@ -38,6 +39,26 @@ START_TEST(imageinit_does_not_crash)
 	IMAGECONTENT ic;
 	imageinit(&ic, 2, 2);
 	gdImageDestroy(ic.im);
+}
+END_TEST
+
+START_TEST(imageinit_exits_when_image_create_fails)
+{
+	IMAGECONTENT ic;
+
+	initimagecontent(&ic);
+	suppress_output();
+	imageinit(&ic, 0, 0);
+}
+END_TEST
+
+START_TEST(imageinit_exits_when_image_dimensions_are_negative)
+{
+	IMAGECONTENT ic;
+
+	initimagecontent(&ic);
+	suppress_output();
+	imageinit(&ic, -1, 10);
 }
 END_TEST
 
@@ -799,6 +820,98 @@ START_TEST(hextorgb_can_convert)
 	ck_assert_int_eq(rgb[0], 171);
 	ck_assert_int_eq(rgb[1], 202);
 	ck_assert_int_eq(rgb[2], 187);
+}
+END_TEST
+
+static char *dup_exact_len(const char *src)
+{
+	size_t len = strlen(src);
+	char *dst = malloc(len + 1);
+
+	ck_assert_ptr_ne(dst, NULL);
+	memcpy(dst, src, len + 1);
+	return dst;
+}
+
+static void assert_hextorgb_safe_default(const char *input)
+{
+	int rgb[3];
+	char *exact = dup_exact_len(input);
+
+	rgb[0] = 1;
+	rgb[1] = 2;
+	rgb[2] = 3;
+	hextorgb(exact, rgb);
+	ck_assert_int_eq(rgb[0], 0);
+	ck_assert_int_eq(rgb[1], 0);
+	ck_assert_int_eq(rgb[2], 0);
+	free(exact);
+}
+
+START_TEST(hextorgb_does_not_read_past_short_or_invalid_strings)
+{
+	int rgb[3];
+
+	debug = 1;
+	suppress_output();
+
+	assert_hextorgb_safe_default("");
+	assert_hextorgb_safe_default("-");
+	assert_hextorgb_safe_default("FF");
+	assert_hextorgb_safe_default("#12");
+	assert_hextorgb_safe_default("#FFFF");
+	assert_hextorgb_safe_default("GGGGGG");
+
+	rgb[0] = 1;
+	rgb[1] = 2;
+	rgb[2] = 3;
+	hextorgb(NULL, rgb);
+	ck_assert_int_eq(rgb[0], 0);
+	ck_assert_int_eq(rgb[1], 0);
+	ck_assert_int_eq(rgb[2], 0);
+}
+END_TEST
+
+START_TEST(colorinitcheck_writes_allocate_error_to_stderr)
+{
+	int rgb[3] = {1, 2, 3};
+	int stdout_pipe[2], stderr_pipe[2];
+	pid_t pid;
+	int status;
+	char outbuf[256], errbuf[256];
+	ssize_t outlen, errlen;
+
+	ck_assert_int_eq(pipe(stdout_pipe), 0);
+	ck_assert_int_eq(pipe(stderr_pipe), 0);
+
+	pid = fork();
+	ck_assert_int_ge(pid, 0);
+	if (pid == 0) {
+		dup2(stdout_pipe[1], STDOUT_FILENO);
+		dup2(stderr_pipe[1], STDERR_FILENO);
+		close(stdout_pipe[0]);
+		close(stdout_pipe[1]);
+		close(stderr_pipe[0]);
+		close(stderr_pipe[1]);
+		colorinitcheck("ctext", -1, "FFFFFF", rgb);
+		_exit(EXIT_SUCCESS);
+	}
+
+	close(stdout_pipe[1]);
+	close(stderr_pipe[1]);
+	memset(outbuf, 0, sizeof(outbuf));
+	memset(errbuf, 0, sizeof(errbuf));
+	outlen = read(stdout_pipe[0], outbuf, sizeof(outbuf) - 1);
+	errlen = read(stderr_pipe[0], errbuf, sizeof(errbuf) - 1);
+	close(stdout_pipe[0]);
+	close(stderr_pipe[0]);
+	ck_assert_int_ge(outlen, 0);
+	ck_assert_int_ge(errlen, 0);
+	ck_assert_int_eq(waitpid(pid, &status, 0), pid);
+	ck_assert(WIFEXITED(status));
+	ck_assert_int_eq(WEXITSTATUS(status), EXIT_FAILURE);
+	ck_assert_ptr_ne(strstr(errbuf, "ImageColorAllocate failed"), NULL);
+	ck_assert_ptr_eq(strstr(outbuf, "ImageColorAllocate failed"), NULL);
 }
 END_TEST
 
@@ -1801,6 +1914,8 @@ void add_image_tests(Suite *s)
 	tcase_set_timeout(tc_image, 60);
 	tcase_add_test(tc_image, initimagecontent_does_not_crash);
 	tcase_add_test(tc_image, imageinit_does_not_crash);
+	tcase_add_exit_test(tc_image, imageinit_exits_when_image_create_fails, EXIT_FAILURE);
+	tcase_add_exit_test(tc_image, imageinit_exits_when_image_dimensions_are_negative, EXIT_FAILURE);
 	tcase_add_test(tc_image, layoutinit_does_not_crash);
 	tcase_add_test(tc_image, getimagevalue_zeropadding);
 	tcase_add_test(tc_image, getimagevalue_normal);
@@ -1818,6 +1933,8 @@ void add_image_tests(Suite *s)
 	tcase_add_test(tc_image, libgd_output_comparison);
 	tcase_add_test(tc_image, element_output_check);
 	tcase_add_test(tc_image, hextorgb_can_convert);
+	tcase_add_test(tc_image, hextorgb_does_not_read_past_short_or_invalid_strings);
+	tcase_add_test(tc_image, colorinitcheck_writes_allocate_error_to_stderr);
 	tcase_add_test(tc_image, modcolor_mods_colors);
 	tcase_add_test(tc_image, invertcolor_inverts_colors);
 	tcase_add_test(tc_image, imagefontinit_builtin_small);
