@@ -551,6 +551,71 @@ START_TEST(showxml_percentile_average_total)
 }
 END_TEST
 
+static void showxml_year_date_test_setup(void)
+{
+	uint64_t entry;
+	int ret;
+
+	entry = get_timestamp(2001, 6, 15, 12, 0);
+
+	ret = db_open_rw(1);
+	ck_assert_int_eq(ret, 1);
+	ret = db_addinterface("eth0");
+	ck_assert_int_eq(ret, 1);
+	ret = db_addtraffic_dated("eth0", 1000, 2000, entry);
+	ck_assert_int_eq(ret, 1);
+	ret = db_setupdated("eth0", (time_t)entry);
+	ck_assert_int_eq(ret, 1);
+}
+
+static void assert_showxml_year_entries_use_year_only_date(const char mode)
+{
+	char buffer[4096], years[512];
+	const char *years_begin, *years_end;
+	int ret, pipe, len, years_len;
+
+	showxml_year_date_test_setup();
+
+	pipe = pipe_output();
+	showxml("eth0", mode, "", "");
+	fflush(stdout);
+	len = (int)read(pipe, buffer, sizeof(buffer) - 1);
+	ck_assert_int_gt(len, 1);
+	buffer[len] = '\0';
+
+	years_begin = strstr(buffer, "<years>");
+	ck_assert_msg(years_begin != NULL, "expected <years> in mode '%c' output:\n%s", mode, buffer);
+	years_end = strstr(years_begin, "</years>");
+	ck_assert_msg(years_end != NULL, "expected </years> in mode '%c' output:\n%s", mode, buffer);
+
+	years_len = (int)(years_end - years_begin);
+	ck_assert_int_lt(years_len, (int)sizeof(years));
+	memcpy(years, years_begin, (size_t)years_len);
+	years[years_len] = '\0';
+
+	ck_assert_msg(strstr(years, "<date><year>2001</year></date>") != NULL,
+		"expected year-only date in mode '%c' <years>:\n%s", mode, years);
+	ck_assert_msg(strstr(years, "<month>") == NULL,
+		"mode '%c' <years> must not include month/day/time:\n%s", mode, years);
+	ck_assert_msg(strstr(years, "<time>") == NULL,
+		"mode '%c' <years> must not include month/day/time:\n%s", mode, years);
+
+	ret = db_close();
+	ck_assert_int_eq(ret, 1);
+}
+
+START_TEST(showxml_summary_year_entries_use_year_only_date)
+{
+	assert_showxml_year_entries_use_year_only_date('s');
+}
+END_TEST
+
+START_TEST(showxml_all_year_entries_use_year_only_date)
+{
+	assert_showxml_year_entries_use_year_only_date('a');
+}
+END_TEST
+
 START_TEST(showjson_escapes_alias)
 {
 	/* "alias":"Café's \"Guest & IoT\" <5G>", */
@@ -2004,6 +2069,8 @@ void add_database_tests(Suite *s)
 	tcase_add_test(tc_db, showxml_escapes_alias);
 	tcase_add_test(tc_db, showxml_strips_control_chars_in_alias);
 	tcase_add_test(tc_db, showxml_percentile_average_total);
+	tcase_add_test(tc_db, showxml_summary_year_entries_use_year_only_date);
+	tcase_add_test(tc_db, showxml_all_year_entries_use_year_only_date);
 	tcase_add_test(tc_db, showjson_escapes_alias);
 	tcase_add_test(tc_db, showjson_escapes_backslash_and_control_chars_in_alias);
 	tcase_add_test(tc_db, showjson_percentile_uses_dot_decimals_in_comma_locale);

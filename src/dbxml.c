@@ -71,7 +71,7 @@ void showxml(const char *interface, const char mode, const char *databegin, cons
 			xmldump(&ifaceinfo, "hour", 2, "", "");
 			xmldump(&ifaceinfo, "day", 1, "", "");
 			xmldump(&ifaceinfo, "month", 3, "", "");
-			xmldump(&ifaceinfo, "year", 2, "", "");
+			xmldump(&ifaceinfo, "year", 4, "", "");
 			break;
 		case 'a':
 		default:
@@ -79,7 +79,7 @@ void showxml(const char *interface, const char mode, const char *databegin, cons
 			xmldump(&ifaceinfo, "hour", 2, databegin, dataend);
 			xmldump(&ifaceinfo, "day", 1, databegin, dataend);
 			xmldump(&ifaceinfo, "month", 3, databegin, dataend);
-			xmldump(&ifaceinfo, "year", 2, databegin, dataend);
+			xmldump(&ifaceinfo, "year", 4, databegin, dataend);
 			xmldump(&ifaceinfo, "top", 1, databegin, dataend);
 			break;
 	}
