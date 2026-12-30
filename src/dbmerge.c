@@ -6,7 +6,11 @@
 static void dbmerge_print_dstdb_open_error(const char *dstdbfile)
 {
 	if (db_errcode) {
-		printf("Error: Failed to open destination database \"%s\": %s\n", dstdbfile, sqlite3_errstr(db_errcode));
+		if (db != NULL) {
+			printf("Error: Failed to open destination database \"%s\": %s\n", dstdbfile, sqlite3_errmsg(db));
+		} else {
+			printf("Error: Failed to open destination database \"%s\" (%d).\n", dstdbfile, db_errcode);
+		}
 	} else if (errno != 0) {
 		printf("Error: Failed to open destination database \"%s\": %s\n", dstdbfile, strerror(errno));
 	} else {

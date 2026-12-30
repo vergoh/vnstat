@@ -32,6 +32,8 @@ CFLAGS="$CFLAGS -I/usr/local/include" LDFLAGS="$LDFLAGS -L/usr/local/lib"])
 # Checks for libraries.
 AC_CHECK_LIB([m], [pow], [], [AC_MSG_ERROR([could not find required math library])])
 AC_CHECK_LIB([sqlite3], [sqlite3_prepare_v2], [], [AC_MSG_ERROR([could not find required sqlite3 library])])
+# clock_gettime is in librt on glibc before 2.17
+AC_SEARCH_LIBS([clock_gettime], [rt])
 
 # gdImageStringFT is declared unconditionally and libGD provides a stub for
 # it when built without FreeType. gdFontCacheSetup is compiled only when
@@ -88,7 +90,7 @@ AC_TYPE_UINT64_T
 AC_FUNC_CHOWN
 AC_FUNC_FORK
 AC_FUNC_MKTIME
-AC_CHECK_FUNCS([dup2 localtime_r memset mkdir pow rmdir setlocale strcasecmp strchr strdup strerror strncasecmp strstr strtol strtoul strtoull tzset mbstowcs wcswidth])
+AC_CHECK_FUNCS([clock_gettime dup2 localtime_r memset mkdir pow rmdir setlocale strcasecmp strchr strdup strerror strncasecmp strstr strtol strtoul strtoull tzset mbstowcs wcswidth])
 
 AC_CONFIG_FILES([Makefile])
 AC_OUTPUT

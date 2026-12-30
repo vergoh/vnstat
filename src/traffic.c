@@ -6,9 +6,9 @@
 
 static uint64_t livetrafficnow(void)
 {
+#if defined(HAVE_CLOCK_GETTIME) && defined(CLOCK_MONOTONIC)
 	struct timespec ts;
 
-#if defined(CLOCK_MONOTONIC)
 	if (clock_gettime(CLOCK_MONOTONIC, &ts) == 0) {
 		return (uint64_t)ts.tv_sec;
 	}
