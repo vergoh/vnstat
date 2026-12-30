@@ -48,12 +48,10 @@ uint64_t get_timestamp(const int year, const int month, const int day, const int
 #define linuxonly_exit
 #endif
 
-/* Check 0.9.8 evaluates assertion macro arguments twice, which breaks
- * expressions with side effects such as waitpid(), sqlite3_step() and
- * functions that append to an output list. Evaluate each argument once. */
-#if !defined(CHECK_MAJOR_VERSION) || (CHECK_MAJOR_VERSION == 0 && (CHECK_MINOR_VERSION < 9 || (CHECK_MINOR_VERSION == 9 && CHECK_MICRO_VERSION < 9)))
+/* Check before 0.9.10 stores integer assertion values in int, which
+ * truncates 64-bit values such as traffic counters. */
+#if !defined(CHECK_MAJOR_VERSION) || (CHECK_MAJOR_VERSION == 0 && (CHECK_MINOR_VERSION < 9 || (CHECK_MINOR_VERSION == 9 && CHECK_MICRO_VERSION < 10)))
 #include <inttypes.h>
-#include <string.h>
 
 #ifdef _ck_assert_int
 #undef _ck_assert_int
@@ -63,6 +61,13 @@ uint64_t get_timestamp(const int year, const int month, const int day, const int
 	intmax_t _ck_y = (Y); \
 	ck_assert_msg(_ck_x OP _ck_y, "Assertion '%s %s %s' failed: %s==%"PRIdMAX", %s==%"PRIdMAX, #X, #OP, #Y, #X, _ck_x, #Y, _ck_y); \
 } while (0)
+#endif
+
+/* Check 0.9.8 evaluates assertion macro arguments twice, which breaks
+ * expressions with side effects such as waitpid(), sqlite3_step() and
+ * functions that append to an output list. Evaluate each argument once. */
+#if !defined(CHECK_MAJOR_VERSION) || (CHECK_MAJOR_VERSION == 0 && (CHECK_MINOR_VERSION < 9 || (CHECK_MINOR_VERSION == 9 && CHECK_MICRO_VERSION < 9)))
+#include <string.h>
 
 #ifdef ck_assert_int_eq
 #undef ck_assert_int_eq
