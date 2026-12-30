@@ -774,6 +774,43 @@ START_TEST(interfacechangecheck_with_filled_cache)
 }
 END_TEST
 
+START_TEST(interfacechangecheck_disables_cache_when_ifacelist_is_empty)
+{
+	int ret;
+	DSTATE s;
+	char *ifacelist;
+
+	initdstate(&s);
+	disable_logprints();
+	ck_assert_int_eq(remove_directory(TESTDIR), 1);
+
+	ret = datacache_add(&s.dcache, "ethgone", 0);
+	ck_assert_int_eq(ret, 1);
+	s.dcache->filled = 1;
+	s.dcache->active = 1;
+	s.dcache->currx = 1000;
+	s.dcache->curtx = 2000;
+	s.iflisthash = 123;
+
+	/* /proc/net/dev is readable but only lists excluded interfaces, so
+	   getifliststring() succeeds with an empty list string. */
+	fake_proc_net_dev("w", "sit0", 0, 0, 0, 0);
+	ck_assert_int_eq(getifliststring(&ifacelist, 0), 1);
+	ck_assert_str_eq(ifacelist, "");
+	free(ifacelist);
+
+	interfacechangecheck(&s);
+	ck_assert_int_eq(s.dcache->active, 0);
+	ck_assert_int_eq(s.dcache->currx, 0);
+	ck_assert_int_eq(s.dcache->curtx, 0);
+	ck_assert_int_eq(s.forcesave, 1);
+	ck_assert_int_eq(s.iflisthash, 0);
+	ck_assert_int_eq(datacache_activecount(&s.dcache), 0);
+
+	datacache_clear(&s.dcache);
+}
+END_TEST
+
 START_TEST(interfacechangecheck_sets_syncneeded_when_interface_reenabled)
 {
 	int ret;
@@ -2178,6 +2215,7 @@ void add_daemon_tests(Suite *s)
 	tcase_add_test(tc_daemon, interfacechangecheck_with_empty_cache);
 	tcase_add_test(tc_daemon, interfacechangecheck_with_no_changes_in_iflist);
 	tcase_add_test(tc_daemon, interfacechangecheck_with_filled_cache);
+	tcase_add_test(tc_daemon, interfacechangecheck_disables_cache_when_ifacelist_is_empty);
 	tcase_add_test(tc_daemon, interfacechangecheck_sets_syncneeded_when_interface_reenabled);
 	tcase_add_test(tc_daemon, interfacechangecheck_does_not_record_cumulative_traffic_after_flap);
 	tcase_add_test(tc_daemon, simplehash_with_empty_strings);

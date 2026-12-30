@@ -1038,8 +1038,10 @@ void interfacechangecheck(DSTATE *s)
 
 		found = offset = 0;
 
-		while (offset <= (int)strlen(ifacelist)) {
-			sscanf(ifacelist + offset, "%31s", interface);
+		while (offset < (int)strlen(ifacelist)) {
+			if (sscanf(ifacelist + offset, "%31s", interface) != 1) {
+				break;
+			}
 			if (strcmp(iterator->interface, interface) == 0) {
 				found = 1;
 				break;
