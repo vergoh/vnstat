@@ -11,6 +11,23 @@ START_TEST(getbtime_does_not_return_zero)
 }
 END_TEST
 
+START_TEST(getbootid_returns_stable_id_when_available)
+{
+	char bootid[64], again[64];
+
+	/* boot id isn't available on all platforms or kernel versions */
+	if (!getbootid(bootid, sizeof(bootid))) {
+		return;
+	}
+
+	ck_assert_int_gt((int)strlen(bootid), 0);
+	ck_assert_ptr_eq(strchr(bootid, '\n'), NULL);
+
+	ck_assert_int_eq(getbootid(again, sizeof(again)), 1);
+	ck_assert_str_eq(bootid, again);
+}
+END_TEST
+
 #if defined(__clang__)
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wused-but-marked-unused"
@@ -1426,6 +1443,7 @@ void add_misc_tests(Suite *s)
 	tcase_add_checked_fixture(tc_misc, setup, teardown);
 	tcase_add_unchecked_fixture(tc_misc, setup, teardown);
 	tcase_add_test(tc_misc, getbtime_does_not_return_zero);
+	tcase_add_test(tc_misc, getbootid_returns_stable_id_when_available);
 	tcase_add_loop_test(tc_misc, getunitprefix_returns_something_with_all_cfg_combinations, 0, 2);
 	tcase_add_loop_test(tc_misc, getrateunitprefix_returns_something_with_all_cfg_combinations, 0, 3);
 	tcase_add_loop_test(tc_misc, getunitdivisor_returns_something_with_all_cfg_combinations, 0, 3);

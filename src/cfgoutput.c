@@ -213,7 +213,7 @@ void printcfgfile(void)
 	defaultcomment(cfg.spacecheck == USESPACECHECK);
 	printf("CheckDiskSpace %d\n\n", cfg.spacecheck);
 
-	printf("# how much the boot time can variate between updates (seconds)\n");
+	printf("# how much the boot time can variate between updates (seconds) when boot id comparison isn't available\n");
 	defaultcomment(cfg.bvar == BVAR);
 	printf("BootVariation %d\n\n", cfg.bvar);
 

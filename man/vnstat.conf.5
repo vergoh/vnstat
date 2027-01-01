@@ -248,7 +248,13 @@ is enabled. Can be disabled by setting to 0. Value range: 0..30
 .TP
 .B BootVariation
 Time in seconds how much the boot time reported by system kernel can variate
-between updates. Value range: 0..300
+between updates. This setting is used for reboot detection only when a stored
+kernel boot id is unavailable which is the case on non-Linux systems, on Linux
+kernels without
+.I /proc/sys/kernel/random/boot_id
+and on the first daemon start with a database that does not yet contain a boot
+id. On Linux, the daemon otherwise compares the kernel boot id, which does not
+depend on the system clock. Value range: 0..300
 
 .TP
 .B CheckDiskSpace
