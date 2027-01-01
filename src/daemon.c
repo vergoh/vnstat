@@ -253,9 +253,25 @@ unsigned int addinterfaces(DSTATE *s)
 
 void detectboot(DSTATE *s)
 {
-	char buffer[32];
-	const char *btime_buffer;
+	char buffer[32], bootid[64];
+	const char *btime_buffer, *bootid_buffer;
 	uint64_t current_btime, db_btime;
+	int bootidknown = 0;
+
+	/* without a RTC, btime can be the same or even older after a reboot, */
+	/* use it only when there's no previous boot id to compare with */
+	if (getbootid(bootid, sizeof(bootid))) {
+		bootid_buffer = db_getinfo("bootid");
+		bootidknown = (strlen(bootid_buffer) > 0);
+		if (bootidknown && strcmp(bootid_buffer, bootid) != 0) {
+			s->bootdetected = 1;
+			if (debug)
+				printf("System has been booted, boot id %s -> %s\n", bootid_buffer, bootid);
+		}
+		if (!bootidknown || s->bootdetected) {
+			db_setinfo("bootid", bootid, 1);
+		}
+	}
 
 	current_btime = getbtime();
 	btime_buffer = db_getinfo("btime");
@@ -269,7 +285,7 @@ void detectboot(DSTATE *s)
 	}
 	db_btime = strtoull(btime_buffer, (char **)NULL, 0);
 
-	if (db_btime < (current_btime - (uint32_t)cfg.bvar)) {
+	if (!bootidknown && db_btime < (current_btime - (uint32_t)cfg.bvar)) {
 		s->bootdetected = 1;
 		if (debug)
 			printf("System has been booted, %" PRIu64 " < %" PRIu64 " - %d\n", db_btime, current_btime, cfg.bvar);

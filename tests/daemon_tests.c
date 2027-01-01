@@ -8,6 +8,7 @@
 #include "cfg.h"
 #include "ibw.h"
 #include "fs.h"
+#include "misc.h"
 #include "daemon.h"
 
 START_TEST(debugtimestamp_does_not_exit)
@@ -1205,6 +1206,84 @@ START_TEST(detectboot_can_detect_boot)
 }
 END_TEST
 
+START_TEST(detectboot_can_detect_boot_using_boot_id)
+{
+	int ret;
+	DSTATE s;
+	char *buffer;
+	char bootid[64], temp[64];
+
+	initdstate(&s);
+	suppress_output();
+	debug = 1;
+	ret = db_open_rw(1);
+	ck_assert_int_eq(ret, 1);
+
+	/* boot id isn't available on all platforms */
+	if (!getbootid(bootid, 64)) {
+		ret = db_close();
+		ck_assert_int_eq(ret, 1);
+		return;
+	}
+
+	/* btime stays the same after a reboot if the system clock starts again from the same time */
+	snprintf(temp, 64, "%" PRIu64 "", getbtime());
+	db_setinfo("btime", temp, 1);
+	db_setinfo("bootid", "previous-boot-id", 1);
+
+	ck_assert_int_eq(s.bootdetected, 0);
+
+	detectboot(&s);
+
+	ck_assert_int_eq(s.bootdetected, 1);
+
+	buffer = db_getinfo("bootid");
+	ck_assert_str_eq(buffer, bootid);
+
+	ret = db_close();
+	ck_assert_int_eq(ret, 1);
+}
+END_TEST
+
+START_TEST(detectboot_does_not_detect_boot_if_boot_id_is_unchanged)
+{
+	int ret;
+	DSTATE s;
+	char *buffer;
+	char bootid[64];
+
+	initdstate(&s);
+	ret = db_open_rw(1);
+	ck_assert_int_eq(ret, 1);
+
+	/* boot id isn't available on all platforms */
+	if (!getbootid(bootid, 64)) {
+		ret = db_close();
+		ck_assert_int_eq(ret, 1);
+		return;
+	}
+
+	/* btime moves forward without a reboot if the system clock gets synced after the boot */
+	db_setinfo("btime", "1", 1);
+	db_setinfo("bootid", bootid, 1);
+
+	ck_assert_int_eq(s.bootdetected, 0);
+
+	detectboot(&s);
+
+	ck_assert_int_eq(s.bootdetected, 0);
+
+	buffer = db_getinfo("bootid");
+	ck_assert_str_eq(buffer, bootid);
+
+	buffer = db_getinfo("btime");
+	ck_assert_str_ne(buffer, "1");
+
+	ret = db_close();
+	ck_assert_int_eq(ret, 1);
+}
+END_TEST
+
 START_TEST(handledatabaseerror_exits_on_fatal_error)
 {
 	DSTATE s;
@@ -2231,6 +2310,8 @@ void add_daemon_tests(Suite *s)
 	tcase_add_test(tc_daemon, detectboot_sets_btime_if_missing_from_database);
 	tcase_add_test(tc_daemon, detectboot_sets_btime_for_new_database);
 	tcase_add_test(tc_daemon, detectboot_can_detect_boot);
+	tcase_add_test(tc_daemon, detectboot_can_detect_boot_using_boot_id);
+	tcase_add_test(tc_daemon, detectboot_does_not_detect_boot_if_boot_id_is_unchanged);
 	tcase_add_exit_test(tc_daemon, handledatabaseerror_exits_on_fatal_error, 1);
 	tcase_add_test(tc_daemon, handledatabaseerror_does_not_exit_if_limit_is_not_exceeded);
 	tcase_add_exit_test(tc_daemon, handledatabaseerror_exits_if_limit_is_exceeded, 1);

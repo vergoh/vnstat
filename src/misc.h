@@ -28,6 +28,7 @@ struct dbdatalist;
 int spacecheck(const char *path);
 void sighandler(int sig);
 uint64_t getbtime(void);
+int getbootid(char *buffer, const size_t len);
 char *getvalue(const uint64_t bytes, const int len, const RequestType type);
 void getvalueparts(const uint64_t bytes, const RequestType type, char *num, const size_t numlen, char *unit, const size_t unitlen, int *spacingindex);
 int getunitspacing(const int len, const int index);
