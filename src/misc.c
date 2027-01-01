@@ -88,6 +88,13 @@ int getbootid(char *buffer, const size_t len)
 {
 #if defined(__linux__)
 	FILE *fp;
+#elif defined(__FreeBSD__) || defined(__FreeBSD_kernel__)
+	uint8_t raw[16];
+	size_t rawlen;
+	int i;
+#elif defined(__APPLE__)
+	char uuid[64];
+	size_t uuidlen;
 #endif
 
 	buffer[0] = '\0';
@@ -101,6 +108,32 @@ int getbootid(char *buffer, const size_t len)
 	}
 	fclose(fp);
 	buffer[strcspn(buffer, "\n")] = '\0';
+#elif defined(__FreeBSD__) || defined(__FreeBSD_kernel__)
+	/* kern.boot_id is 16 raw bytes and is missing on FreeBSD 12 and earlier */
+	if (len < 33) {
+		return 0;
+	}
+	rawlen = sizeof(raw);
+	if (sysctlbyname("kern.boot_id", raw, &rawlen, NULL, 0) < 0 || rawlen != sizeof(raw)) {
+		return 0;
+	}
+	for (i = 0; i < (int)sizeof(raw); i++) {
+		snprintf(buffer + (i * 2), 3, "%02x", raw[i]);
+	}
+#elif defined(__APPLE__)
+	uuidlen = sizeof(uuid);
+	if (sysctlbyname("kern.bootsessionuuid", uuid, &uuidlen, NULL, 0) < 0 || uuidlen == 0) {
+		return 0;
+	}
+	if (uuidlen >= sizeof(uuid)) {
+		uuidlen = sizeof(uuid) - 1;
+	}
+	uuid[uuidlen] = '\0';
+	uuid[strcspn(uuid, "\n")] = '\0';
+	if (uuid[0] == '\0' || strlen(uuid) >= len) {
+		return 0;
+	}
+	snprintf(buffer, len, "%s", uuid);
 #else
 	(void)len;
 #endif

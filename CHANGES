@@ -9,6 +9,8 @@
    - Daemon reboot detection on Linux now uses the kernel boot id so a reboot is
      detected even when the clock starts from the same or an older time on
      systems without a RTC (pull request by Andrea Pesaresi)
+   - Daemon reboot detection on FreeBSD and macOS also now uses the kernel boot
+     id if available
    - 64bitInterfaceCounters set to 1 could still apply 32-bit rollover
      calculation when counters stayed below 4 GiB, recording about 4 GiB after
      a counter decrease on a fast interface

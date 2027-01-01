@@ -22,6 +22,9 @@ START_TEST(getbootid_returns_stable_id_when_available)
 
 	ck_assert_int_gt((int)strlen(bootid), 0);
 	ck_assert_ptr_eq(strchr(bootid, '\n'), NULL);
+#if defined(__FreeBSD__) || defined(__FreeBSD_kernel__)
+	ck_assert_int_eq((int)strlen(bootid), 32);
+#endif
 
 	ck_assert_int_eq(getbootid(again, sizeof(again)), 1);
 	ck_assert_str_eq(bootid, again);
